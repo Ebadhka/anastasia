@@ -14,6 +14,8 @@
     `requires: true` / `ensures: true` — канон для отсутствия ограничений.
     `require_sections=False` отключает только эту проверку и используется
     изолированными тестами других подсистем (CLI всегда строгий);
+  • тип возврата обязателен: `-> Unit`, если функция ничего не возвращает
+    (docs/02 §1); голый `return` допустим только при `-> Unit`;
   • система эффектов: множества эффектов композитны; множество эффектов
     вызываемой функции должно входить в множество эффектов окружающей
     функции (Pure — нейтральный элемент, разрешён всегда).
@@ -173,6 +175,7 @@ class Typer:
                 self._check_effect_declaration(decl)
                 if require_sections:
                     self._check_section_presence(decl)
+                self._check_return_type(decl)
             elif isinstance(decl, EnumDecl):
                 if decl.name in self.types:
                     self._error(decl.span,
@@ -252,6 +255,18 @@ class Typer:
         if not fn.ensures:
             self._error(fn.span,
                         f"функция '{fn.name}': обязательна секция ensures:")
+
+    def _check_return_type(self, fn: "Function") -> None:
+        """Тип возврата пишется всегда (docs/02-syntax.md §1).
+
+        Для функции без значения канон — явный `-> Unit`; отсутствие `->`
+        не даёт машине увидеть намерение и запрещено.
+        """
+        if fn.return_ty is None:
+            self._error(
+                fn.span,
+                f"функция '{fn.name}': обязателен тип возврата "
+                f"(-> Unit, если значения нет)")
 
     def _check_function(self, fn: Function) -> None:
         env: Dict[str, TypeRef] = {p.name: p.ty for p in fn.params}
@@ -344,7 +359,8 @@ class Typer:
                         f"return: {fmt_type(val_t)} не присваивается к "
                         f"{fmt_type(self.current_return_ty)}",
                     )
-            elif self.current_return_ty is not None:
+            elif self.current_return_ty is not None \
+                    and self.current_return_ty.name != "Unit":
                 self._error(
                     stmt.span,
                     "return без значения в функции, объявленной "

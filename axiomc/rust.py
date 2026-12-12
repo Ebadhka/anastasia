@@ -146,6 +146,20 @@ RUST_OPS = {
     "and": "&&", "or": "||",
 }
 
+#: Int-операции с проверкой переполнения/деления на ноль в Rust.
+#: (метод i64, сообщение panic). Семантика совпадает с VM (docs/03 §2).
+_CHECKED_BIN_OPS = {
+    "+": ("checked_add", "переполнение Int"),
+    "-": ("checked_sub", "переполнение Int"),
+    "*": ("checked_mul", "переполнение Int"),
+    "/": ("checked_div", "деление на ноль или переполнение Int"),
+    "%": ("checked_rem", "деление на ноль или переполнение Int"),
+}
+
+#: 64-битный знаковый диапазон Int (docs/03 §2).
+I64_MIN = -(2 ** 63)
+I64_MAX = 2 ** 63 - 1
+
 
 def rust_type(t) -> str:
     """Axiom TypeRef -> строка Rust-типа."""
@@ -594,9 +608,35 @@ class RustEmitter:
                 # генерируем format!-конкатенацию, которая работает для всех
                 # комбинаций Str/Char и даёт тип String.
                 return f'format!("{{}}{{}}", {left}, {right})'
+            # Int в Axiom — 64-битный: переполнение обязано быть ошибкой, а
+            # не тихим завёртыванием release-сборки Rust (docs/03 §2).
+            # Decimal (f64) и сравнения не трогаем.
+            if self._is_int(node) and node.op in _CHECKED_BIN_OPS:
+                method, msg = _CHECKED_BIN_OPS[node.op]
+                # Литерал-получатель не выводит тип в Rust: аннотируем его
+                # i64-суффиксом, иначе `.checked_add` не разрезолвится.
+                if (isinstance(node.left, Literal)
+                        and isinstance(node.left.value, int)
+                        and not isinstance(node.left.value, bool)):
+                    left = f"({node.left.value}i64)"
+                return f'({left}).{method}({right}).expect("{msg}")'
             return f"({left} {rust_op} {right})"
         if isinstance(node, UnaryOp):
-            return f"({node.op}{self.expr(node.operand)})"
+            operand = self.expr(node.operand)
+            if node.op == "-" and self._is_int(node):
+                inner = node.operand
+                # Отрицание целого литерала: пишем сразу i64-литерал, иначе
+                # Rust не выведет тип у `(1).checked_neg()`.
+                if (isinstance(inner, Literal)
+                        and isinstance(inner.value, int)
+                        and not isinstance(inner.value, bool)):
+                    value = -inner.value
+                    if I64_MIN <= value <= I64_MAX:
+                        return f"({value}i64)"
+                    return '{ panic!("переполнение Int") }'
+                return (f'({operand}).checked_neg()'
+                        f'.expect("переполнение Int")')
+            return f"({node.op}{operand})"
         if isinstance(node, Call):
             callee = node.callee
             # Конструктор варианта перечисления: Variant(args) -> Enum::Variant(args).
@@ -724,6 +764,12 @@ class RustEmitter:
             else:
                 out.append(ch)
         return "".join(out)
+
+    @staticmethod
+    def _is_int(node) -> bool:
+        """True, если выражение имеет тип Int (по аннотации чекера)."""
+        t = getattr(node, "ty", None)
+        return t is not None and t.name == "Int"
 
     @staticmethod
     def _is_string_concat(node) -> bool:

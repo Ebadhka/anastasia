@@ -178,8 +178,13 @@ def num_op(op: str, a: Any, b: Any) -> Any:
         if op == "*":
             return check_i64(a * b)
         if op == "/":
-            return trunc_div(a, b)
-        # остаток со знаком делимого (как в Rust)
+            # Rust: MIN / -1 — паника (checked_div), не 2^63.
+            if a == I64_MIN and b == -1:
+                raise AxiomError("переполнение Int (выход за диапазон 64-бит)")
+            return check_i64(trunc_div(a, b))
+        # остаток со знаком делимого (как в Rust); MIN % -1 тоже паника.
+        if a == I64_MIN and b == -1:
+            raise AxiomError("переполнение Int (выход за диапазон 64-бит)")
         return a - b * trunc_div(a, b)
     if op == "+":
         return a + b

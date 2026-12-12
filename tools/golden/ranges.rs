@@ -35,10 +35,10 @@ fn count_even(from: i64, to: i64) -> i64 {
     let mut count: i64 = 0;
     // invariant: (i >= from)
     while (i <= to) {
-        if ((i % 2) == 0) {
-            count = (count + 1);
+        if ((i).checked_rem(2).expect("деление на ноль или переполнение Int") == 0) {
+            count = (count).checked_add(1).expect("переполнение Int");
         }
-        i = (i + 1);
+        i = (i).checked_add(1).expect("переполнение Int");
     }
     let __result: i64 = count;
     debug_assert!((__result >= 0));  // ensures
@@ -50,7 +50,7 @@ fn main() {
     let s: i64 = sum_range(1, 10);
     let e: i64 = empty_sum();
     let c: i64 = count_even(1, 10);
-    let __result: i64 = ((s + e) + c);
+    let __result: i64 = ((s).checked_add(e).expect("переполнение Int")).checked_add(c).expect("переполнение Int");
     debug_assert!((__result > 0));  // ensures
     println!("{}", __result);
 }

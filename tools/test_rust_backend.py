@@ -72,6 +72,20 @@ func main() -> Int
 }
 """
 
+# Переполнение Int: VM обязан бросить ошибку, Rust — паниковать, а не
+# тихо завернуться в release-сборке (docs/03 §2).
+OVERFLOW_SRC = """module overflow
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    let max: Int = 9223372036854775807
+    return max + 1
+}
+"""
+
 
 def vm_output(module) -> str:
     try:
@@ -112,11 +126,52 @@ def check(name: str, module) -> None:
     print(f"PASS ({name}): вывод Rust совпадает с VM")
 
 
+def check_runtime_error(name: str, module, needle: str) -> None:
+    """Ожидаем одинаковый отказ VM и Rust: переполнение Int."""
+    rust_src = transpile(module)
+    print(f"=== {name}: сгенерированный Rust ===")
+    print(rust_src)
+    try:
+        value = interpret(module)
+    except AxiomError as e:
+        if needle not in str(e):
+            raise SystemExit(
+                f"FAIL ({name}): VM-ошибка без '{needle}': {e}")
+    else:
+        raise SystemExit(f"FAIL ({name}): VM не упала, значение {value!r}")
+    with tempfile.TemporaryDirectory() as tmp:
+        rs = Path(tmp) / "main.rs"
+        exe = Path(tmp) / ("main.exe" if sys.platform == "win32" else "main")
+        rs.write_text(rust_src, encoding="utf-8")
+        proc = subprocess.run(
+            ["rustc", "-O", "-o", str(exe), str(rs)],
+            capture_output=True, text=True,
+            encoding="utf-8", errors="replace",
+        )
+        if proc.returncode != 0:
+            print("--- rustc stderr ---")
+            print(proc.stderr)
+            raise SystemExit(f"FAIL ({name}): rustc не скомпилировал")
+        proc = subprocess.run(
+            [str(exe)], capture_output=True, text=True,
+            encoding="utf-8", errors="replace",
+        )
+        if proc.returncode == 0:
+            raise SystemExit(
+                f"FAIL ({name}): Rust не упал, вывод {proc.stdout!r}")
+        if needle not in proc.stderr:
+            raise SystemExit(
+                f"FAIL ({name}): паника Rust без '{needle}': {proc.stderr!r}")
+    print(f"PASS ({name}): VM и Rust одинаково отвергли переполнение")
+
+
 def main() -> int:
     demo = Path(r"C:\Users\user\Desktop\OP\examples\demo.axiom")
     check("demo", load_axiom(demo))
     check("concat", load_source(CONCAT_SRC))
     check("old-mut", load_source(OLD_MUT_SRC))
+    check_runtime_error("overflow", load_source(OVERFLOW_SRC),
+                        "переполнение Int")
     return 0
 
 

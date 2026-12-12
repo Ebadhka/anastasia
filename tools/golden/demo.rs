@@ -9,8 +9,8 @@
 
 fn add(a: i64, b: i64) -> i64 {
     assert!(true);  // requires
-    let __result: i64 = (a + b);
-    debug_assert!((__result == (a + b)));  // ensures
+    let __result: i64 = (a).checked_add(b).expect("переполнение Int");
+    debug_assert!((__result == (a).checked_add(b).expect("переполнение Int")));  // ensures
     return __result;
 }
 
@@ -20,8 +20,8 @@ fn fact(n: i64) -> i64 {
     let mut i: i64 = 1;
     // invariant: ((i >= 1) && (acc >= 1))
     while (i <= n) {
-        acc = (acc * i);
-        i = (i + 1);
+        acc = (acc).checked_mul(i).expect("переполнение Int");
+        i = (i).checked_add(1).expect("переполнение Int");
     }
     let __result: i64 = acc;
     debug_assert!((__result >= 1));  // ensures
@@ -32,7 +32,7 @@ fn main() {
     assert!(true);  // requires
     let x: i64 = add(3, 4);
     let f: i64 = fact(5);
-    let __result: i64 = (x + f);
+    let __result: i64 = (x).checked_add(f).expect("переполнение Int");
     debug_assert!((__result > 0));  // ensures
     println!("{}", __result);
 }

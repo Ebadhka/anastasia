@@ -12,7 +12,7 @@ fn main() {
     let xs: Vec<i64> = vec![10, 20, 30];
     let a: i64 = (xs)[(0) as usize];
     let b: i64 = (xs)[(2) as usize];
-    let __result: i64 = (a + b);
+    let __result: i64 = (a).checked_add(b).expect("переполнение Int");
     debug_assert!((__result > 0));  // ensures
     println!("{}", __result);
 }

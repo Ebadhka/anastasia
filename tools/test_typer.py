@@ -55,6 +55,15 @@ CASES = [
      '  ensures: true\n{ return 0 }',
      [],
      True),
+    # --- предикаты контрактов обязаны быть Bool (docs/04 §2.1–2.2) ---------
+    ("requires обязан быть Bool",
+     'module m\nfunc f(x: Int) -> Int\n  requires: x + 1\n  ensures: true\n'
+     '{ return x }\nfunc main() -> Int { return 0 }',
+     ["requires: ожидался Bool, получен Int"]),
+    ("ensures обязан быть Bool",
+     'module m\nfunc f(x: Int) -> Int\n  requires: true\n  ensures: x + 1\n'
+     '{ return x }\nfunc main() -> Int { return 0 }',
+     ["ensures: ожидался Bool, получен Int"]),
     # --- фикс 1: пустой вектор совместим с любым Vec<T> -------------------
     ("пустой вектор присваивается к Vec<Int>",
      'module m\nfunc main() -> Int { let v: Vec<Int> = []\nreturn 0 }',

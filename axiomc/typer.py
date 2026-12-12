@@ -14,6 +14,7 @@
     `requires: true` / `ensures: true` — канон для отсутствия ограничений.
     `require_sections=False` отключает только эту проверку и используется
     изолированными тестами других подсистем (CLI всегда строгий);
+  • предикаты `requires:` / `ensures:` обязаны иметь тип Bool (docs/04 §2.1–2.2);
   • тип возврата обязателен: `-> Unit`, если функция ничего не возвращает
     (docs/02 §1); голый `return` допустим только при `-> Unit`;
   • система эффектов: множества эффектов композитны; множество эффектов
@@ -286,11 +287,13 @@ class Typer:
         # (до входа в функцию результата ещё нет).
         pred_env = dict(env, result=None)
         for pred in fn.requires:
-            self._check_expr(pred, pred_env)
+            self._check_bool(self._check_expr(pred, pred_env),
+                             pred.span, "requires")
         self._in_ensures = True
         try:
             for pred in fn.ensures:
-                self._check_expr(pred, pred_env)
+                self._check_bool(self._check_expr(pred, pred_env),
+                                 pred.span, "ensures")
         finally:
             self._in_ensures = False
         for stmt in fn.body:

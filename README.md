@@ -106,6 +106,8 @@ OP/
         (тайпер, docs 02 §5; примеры канонизированы)
   - [x] Обязательный тип возврата и корректный голый `return` при `-> Unit`
         (тайпер, docs 02 §1)
+  - [x] Предикаты `requires` / `ensures` обязаны быть Bool
+        (тайпер, docs 04 §2.1–2.2)
   - [x] CLI `run` / `rust` / `check` (`axiomc/cli.py`)
   - [~] Частичная самодостаточность — пример-лексер на Axiom (`examples/lexer.axiom`),
         семантика совпадает с эталонной (`tools/test_selfhost_lexer.py`)

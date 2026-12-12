@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Optional
 from .ast import (
     Module, Function, Param, Let, Assign, Return, If, For, While,
     ExprStmt, BinOp, UnaryOp, Range, Literal, Name, Call, FieldAccess,
-    MatchExpr, Paren, Index, VecLit,
+    MatchExpr, Paren, Index, VecLit, EnumDecl, StructDecl, StructLit,
 )
 
 decimal.getcontext().prec = 50
@@ -110,6 +110,21 @@ class Res:
 
     def __repr__(self) -> str:
         return f"{self.kind}({self.val!r})"
+
+
+class EnumVal:
+    """Значение пользовательского перечисления: EnumVal(имя, вариант, поля)."""
+
+    def __init__(self, enum_name: str, variant: str, fields: List[Any]):
+        self.enum_name = enum_name
+        self.variant = variant
+        self.fields = fields
+
+    def __repr__(self) -> str:
+        if self.fields:
+            inner = ", ".join(repr(v) for v in self.fields)
+            return f"{self.variant}({inner})"
+        return self.variant
 
 
 def as_int(x: Any) -> int:
@@ -234,6 +249,10 @@ class VM:
     def __init__(self, check_contracts: bool = True):
         self.check_contracts = check_contracts
         self.functions: Dict[str, Function] = {}
+        # объявления типов: EnumDecl/StructDecl по имени (для проверок и рефлексии)
+        self.types: Dict[str, Any] = {}
+        # имя варианта -> (имя перечисления, Variant)
+        self.variants: Dict[str, Any] = {}
         self.globals: Env = Env()
         # встроенные функции видны из любой области (цепочка Env)
         for name, fn in BUILTINS.items():
@@ -244,6 +263,12 @@ class VM:
         for decl in module.decls:
             if isinstance(decl, Function):
                 self.functions[decl.name] = decl
+            elif isinstance(decl, EnumDecl):
+                self.types[decl.name] = decl
+                for variant in decl.variants:
+                    self.variants[variant.name] = (decl.name, variant)
+            elif isinstance(decl, StructDecl):
+                self.types[decl.name] = decl
         # функция с именем entry как точка входа (если задана)
         if entry in self.functions:
             return self.call_function(self.functions[entry], [])
@@ -357,7 +382,16 @@ class VM:
         if isinstance(expr, Name):
             if env.has(expr.name):
                 return env.get(expr.name)
+            # юнит-вариант перечисления (без полей) — значение само по себе
+            if expr.name in ("None",):
+                return Opt(None)
+            if expr.name in self.variants:
+                enum_name, variant = self.variants[expr.name]
+                if not variant.fields:
+                    return EnumVal(enum_name, variant.name, [])
             raise AxiomError(f"неизвестное имя: {expr.name}")
+        if isinstance(expr, StructLit):
+            return self.eval_struct_lit(expr, env)
         if isinstance(expr, BinOp):
             return self.eval_binop(expr, env)
         if isinstance(expr, UnaryOp):
@@ -463,7 +497,23 @@ class VM:
             base = self.eval_expr(callee.obj, env)
             method = callee.field
             return self.dispatch_method(base, method, args)
-        # обычная функция
+        # конструкторы встроенных перечислений Option/Result
+        if isinstance(callee, Name) and callee.name in ("Some", "Ok", "Err"):
+            if len(args) != 1:
+                raise AxiomError(
+                    f"конструктор '{callee.name}': ожидается 1 аргумент, "
+                    f"получено {len(args)}")
+            if callee.name == "Some":
+                return Opt(args[0])
+            return Res(callee.name, args[0])
+        # пользовательские перечисления: конструктор варианта
+        if isinstance(callee, Name) and callee.name in self.variants:
+            enum_name, variant = self.variants[callee.name]
+            if len(args) != len(variant.fields):
+                raise AxiomError(
+                    f"вариант '{callee.name}': полей {len(variant.fields)}, "
+                    f"получено аргументов {len(args)}")
+            return EnumVal(enum_name, variant.name, args)
         if isinstance(callee, Name):
             if callee.name in self.functions:
                 return self.call_function(self.functions[callee.name], args)
@@ -473,6 +523,11 @@ class VM:
                     return fn(*args)
             raise AxiomError(f"неизвестная функция: {callee.name}")
         raise AxiomError("неподдерживаемый вызов")
+
+    def eval_struct_lit(self, expr: StructLit, env: Env) -> Rec:
+        """Литерал доменного типа: `Name { field: expr, ... }` -> Rec."""
+        fields = {name: self.eval_expr(value, env) for name, value in expr.fields}
+        return Rec(expr.name, fields)
 
     def dispatch_method(self, base: Any, method: str, args: List[Any]) -> Any:
         # встроенные методы контейнеров/примитивов
@@ -525,9 +580,26 @@ class VM:
         # литеральный паттерн
         if pattern.literal is not None:
             return value == pattern.literal
-        # шаблон-имя: связывает и принимает
+        # шаблон-имя: ссылка на вариант (как в docs: `None -> fallback`)
+        # или wildcard `_`. Сравнивается с тегом значения, а не связывает
+        # его: иначе первый шаблон-имя всегда истинно и последующие ветви
+        # match недостижимы.
         if isinstance(pattern, PatternName):
-            return True
+            name = pattern.name
+            if name == "_":
+                return True
+            if isinstance(value, Opt):
+                # None — это Opt(None); голое Some совпадает с любым Some
+                if name == "None":
+                    return value.inner is None
+                return name == "Some"
+            if isinstance(value, Res):
+                return value.kind == name
+            if isinstance(value, EnumVal):
+                return value.variant == name
+            if isinstance(value, Rec):
+                return value.type_name == name
+            return False
         if isinstance(pattern, PatternCall):
             if isinstance(value, Res):
                 return value.kind == pattern.name
@@ -535,6 +607,8 @@ class VM:
                 return pattern.name == "Some"
             if isinstance(value, Rec):
                 return value.type_name == pattern.name
+            if isinstance(value, EnumVal):
+                return value.variant == pattern.name
             return False
         return False
 
@@ -550,6 +624,10 @@ class VM:
             elif isinstance(value, Opt) and pattern.name == "Some":
                 if len(pattern.subs) == 1:
                     self.bind_pattern(pattern.subs[0], value.inner, env)
+            elif isinstance(value, EnumVal) and value.variant == pattern.name:
+                for i, sub in enumerate(pattern.subs):
+                    if isinstance(sub, PatternName) and i < len(value.fields):
+                        env.define(sub.name, value.fields[i])
             elif isinstance(value, Rec) and value.type_name == pattern.name:
                 for i, sub in enumerate(pattern.subs):
                     if isinstance(sub, PatternName) and i < len(value.fields):

@@ -23,6 +23,8 @@ KEYWORDS = {
     "invariant": "invariant",
     "match": "match",
     "return": "return",
+    "enum": "enum",
+    "struct": "struct",
     "effects": "effects",
     "requires": "requires",
     "ensures": "ensures",
@@ -39,7 +41,7 @@ KEYWORDS = {
 PUNCT = [
     ("==", "EQ"), ("!=", "NE"), ("<=", "LE"), (">=", "GE"),
     ("..", "DOTDOT"),
-    ("->", "ARROW"),
+    ("->", "ARROW"), ("=>", "MATCH_ARROW"),
     ("(", "LPAREN"), (")", "RPAREN"),
     ("{", "LBRACE"), ("}", "RBRACE"),
     ("[", "LBRACKET"), ("]", "RBRACKET"),

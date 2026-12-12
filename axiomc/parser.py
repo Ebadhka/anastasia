@@ -5,9 +5,9 @@
 
 Поддерживаемое ядро:
   module, import, func с секциями effects/requires/ensures,
-  let/var, присваивание, return, if/else, for-in, while+invariant,
-  match (выражение и statement), арифметика/сравнения, вызовы,
-  доступ к полям, литералы.
+  enum/struct (типы с полями и вариантами), let/var, присваивание, return,
+  if/else, for-in, while+invariant, match (выражение и statement),
+  арифметика/сравнения, вызовы, доступ к полям, литералы.
 """
 from __future__ import annotations
 
@@ -89,6 +89,10 @@ class Parser:
                 decls.append(Import(mod))
             elif self.at_kw("func"):
                 decls.append(self._mark(self.parse_func(), start))
+            elif self.at_kw("enum"):
+                decls.append(self._mark(self._parse_enum(), start))
+            elif self.at_kw("struct"):
+                decls.append(self._mark(self._parse_struct(), start))
             elif self.at_kw("let", "var"):
                 decls.append(self._mark(self.parse_let_stmt(), start))
             else:
@@ -180,6 +184,65 @@ class Parser:
                 break
             preds.append(self.parse_expr())
         return preds
+
+    # ------------------------------------------------------------- enum/struct
+    def _parse_enum(self):
+        """`enum Name { Variant(Types...) ... }` — варианты через новые строки."""
+        from .ast import EnumDecl, Variant
+        name_tok = self.peek()
+        self.expect_kw("enum")
+        name = self.next()
+        if name.kind != "NAME":
+            raise ParseError("ожидалось имя перечисления", name.line, name.col)
+        self.expect_punct("{")
+        variants: List[Variant] = []
+        self.skip_newlines()
+        while not self.at("PUNCT", "}"):
+            if self.at("EOF"):
+                raise self.err("неожиданный конец файла в enum")
+            vname = self.next()
+            if vname.kind != "NAME":
+                raise ParseError("ожидалось имя варианта", vname.line, vname.col)
+            fields: List[TypeRef] = []
+            if self.at("PUNCT", "("):
+                self.next()
+                if not self.at("PUNCT", ")"):
+                    fields.append(self.parse_type())
+                    while self.at("PUNCT", ","):
+                        self.next()
+                        fields.append(self.parse_type())
+                self.expect_punct(")")
+            variants.append(Variant(vname.text, fields))
+            self.skip_newlines()
+        self.expect_punct("}")
+        return EnumDecl(name=name.text, variants=variants, span=(name_tok.line, name_tok.col))
+
+    def _parse_struct(self):
+        """`struct Name { field: Type ... }` — поля через новые строки."""
+        from .ast import StructDecl, StructField
+        name_tok = self.peek()
+        self.expect_kw("struct")
+        name = self.next()
+        if name.kind != "NAME":
+            raise ParseError("ожидалось имя записи", name.line, name.col)
+        self.expect_punct("{")
+        fields: List[StructField] = []
+        self.skip_newlines()
+        while not self.at("PUNCT", "}"):
+            if self.at("EOF"):
+                raise self.err("неожиданный конец файла в struct")
+            fname = self.next()
+            if fname.kind != "NAME":
+                raise ParseError("ожидалось имя поля", fname.line, fname.col)
+            self.expect_punct(":")
+            fty = self.parse_type()
+            fields.append(StructField(fname.text, fty))
+            self.skip_newlines()
+            if self.at("PUNCT", ","):
+                self.next()
+                self.skip_newlines()
+        self.expect_punct("}")
+        return StructDecl(name=name.text, fields=fields, span=(name_tok.line, name_tok.col))
 
     # ------------------------------------------------------------------- type
     def parse_type(self):
@@ -372,7 +435,7 @@ class Parser:
         return self.parse_primary()
 
     def parse_primary(self):
-        from .ast import Literal, Name, Call, FieldAccess, MatchExpr, Paren, Index, VecLit
+        from .ast import Literal, Name, Call, FieldAccess, MatchExpr, Paren, Index, VecLit, StructLit
         tok = self.peek()
         # литералы
         if tok.kind == "NUM":
@@ -409,6 +472,12 @@ class Parser:
         if tok.kind == "NAME" or tok.kind == "KW":
             self.next()
             base: Expr = Name(tok.text).with_span(tok)
+            # литерал записи `Name { field: value, ... }` — с бэктрекингом:
+            # если `{` не начало записи (например, тело `match x {` или
+            # `if x {`), возвращаем позицию обратно и остаёмся Name.
+            lit = self._try_struct_lit(tok)
+            if lit is not None:
+                base = lit
             return self._parse_postfix(base)
         raise self.err(f"ожидалось выражение, получено {tok.text!r}")
 
@@ -440,6 +509,46 @@ class Parser:
             else:
                 break
         return base
+
+    def _try_struct_lit(self, name_tok):
+        """Пробует распарсить `Name { field: value, ... }` после имени.
+
+        Возвращает узел StructLit либо None, если `{` не выглядит началом
+        записи (с бэктрекингом позиция восстанавливается). Запись считается
+        записью, если сразу за `{` (после перевода строк) идёт пара
+        `имя :` — так `match x {`, `if x {` и тела блоков не путаются.
+        """
+        from .ast import StructLit
+        save = self.pos
+        if not self.at("PUNCT", "{"):
+            return None
+        self.next()
+        while self.at("NEWLINE"):
+            self.next()
+        first = self.peek()
+        second = self.peek(1)
+        if not (first.kind == "NAME"
+                and second.kind == "PUNCT" and second.text == ":"):
+            self.pos = save
+            return None
+        fields = []
+        while not self.at("PUNCT", "}"):
+            if self.at("EOF"):
+                raise self.err("неожиданный конец файла в литерале записи")
+            fname = self.next()
+            if fname.kind != "NAME":
+                raise ParseError("ожидалось имя поля", fname.line, fname.col)
+            self.expect_punct(":")
+            value = self.parse_expr()
+            fields.append((fname.text, value))
+            self.skip_newlines()
+            if self.at("PUNCT", ","):
+                self.next()
+                self.skip_newlines()
+        self.expect_punct("}")
+        lit = StructLit(name=name_tok.text, fields=fields)
+        lit.span = (name_tok.line, name_tok.col)
+        return lit
 
     def parse_match_expr(self):
         from .ast import MatchExpr
@@ -476,7 +585,7 @@ class Parser:
                         self.next()
                         subs.append(self.parse_pattern())
                 self.expect_punct(")")
-                return PatternCall(tok.text, subs)
+                return PatternCall(tok.text, subs=subs)
             return PatternName(tok.text)
         if tok.kind == "NUM":
             self.next()

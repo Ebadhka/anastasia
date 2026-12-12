@@ -66,6 +66,48 @@ class Paren(Expr):
     inner: Expr
 
 
+@dataclass
+class StructField:
+    """Поле доменного типа (объявление в теле `struct`)."""
+
+    name: str
+    ty: "TypeRef"
+
+
+@dataclass
+class Variant:
+    """Вариант перечисления: имя + необязательные поля (типы)."""
+
+    name: str
+    fields: List["TypeRef"] = field(default_factory=list)
+
+
+@dataclass
+class EnumDecl:
+    """Объявление перечисления на верхнем уровне модуля."""
+
+    name: str
+    variants: List[Variant] = field(default_factory=list)
+    span: tuple = ()
+
+
+@dataclass
+class StructDecl:
+    """Объявление доменного типа (записи с полями) на верхнем уровне."""
+
+    name: str
+    fields: List[StructField] = field(default_factory=list)
+    span: tuple = ()
+
+
+@dataclass
+class StructLit(Expr):
+    """Литерал доменного типа: `Name { field: value, ... }`."""
+
+    name: str
+    fields: List[tuple] = field(default_factory=list)  # [(имя поля, выражение)]
+
+
 # ---------------------------------------------------------------------------
 # Паттерны (match)
 # ---------------------------------------------------------------------------

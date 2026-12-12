@@ -20,6 +20,7 @@ from .ast import (
     Module, Function, Let, Assign, Return, If, For, While,
     ExprStmt, BinOp, UnaryOp, Range, Literal, Name, Call, FieldAccess,
     MatchExpr, Paren, TypeRef, PatternName, PatternCall, Index, VecLit,
+    EnumDecl, StructDecl, StructLit,
 )
 
 # ---------------------------------------------------------------------------
@@ -130,11 +131,16 @@ class Typer:
         self.current_effect: Optional[str] = None
         # Объявленный тип возврата текущей функции (None — без `->`).
         self.current_return_ty: Optional[TypeRef] = None
+        # Таблица объявленных типов: имя -> EnumDecl | StructDecl.
+        self.types: dict = {}
+        # Имя варианта -> (имя перечисления, Variant). Для юнит-вариантов
+        # и конструкторов; Some/None/Ok/Err обрабатываются отдельно.
+        self.variants: dict = {}
 
     # -- внешний интерфейс --------------------------------------------------
 
     def check_module(self, module: Module) -> List[Diagnostic]:
-        # Проход 1: собираем сигнатуры функций.
+        # Проход 1: собираем сигнатуры функций и объявления типов.
         for decl in module.decls:
             if isinstance(decl, Function):
                 if decl.name in self.functions:
@@ -142,6 +148,21 @@ class Typer:
                                 f"функция '{decl.name}' уже определена")
                 self.functions[decl.name] = decl
                 self.effects[decl.name] = self._norm_effect(decl.effects)
+            elif isinstance(decl, EnumDecl):
+                if decl.name in self.types:
+                    self._error(decl.span,
+                                f"тип '{decl.name}' уже определён")
+                self.types[decl.name] = decl
+                for variant in decl.variants:
+                    if variant.name in self.variants:
+                        self._error(decl.span,
+                                    f"вариант '{variant.name}' уже определён")
+                    self.variants[variant.name] = (decl.name, variant)
+            elif isinstance(decl, StructDecl):
+                if decl.name in self.types:
+                    self._error(decl.span,
+                                f"тип '{decl.name}' уже определён")
+                self.types[decl.name] = decl
         # Проход 2: проверяем тела.
         for decl in module.decls:
             if isinstance(decl, Function):
@@ -262,10 +283,24 @@ class Typer:
                     )
             return TypeRef("Vec", [elem]) if elem is not None else TypeRef("Vec")
         if isinstance(expr, Name):
-            if expr.name not in env:
-                self._error(expr.span, f"неизвестное имя '{expr.name}'")
-                return None
-            return env[expr.name]
+            if expr.name in env:
+                return env[expr.name]
+            # Встроенный None — значение Option без полезной нагрузки.
+            if expr.name == "None":
+                return TypeRef("Option", [None])
+            # Юнит-вариант перечисления (без полей) — значение самого себя.
+            if expr.name in self.variants:
+                enum_name, variant = self.variants[expr.name]
+                if variant.fields:
+                    self._error(
+                        expr.span,
+                        f"вариант '{expr.name}' требует аргументов "
+                        f"({len(variant.fields)})",
+                    )
+                    return None
+                return TypeRef(enum_name)
+            self._error(expr.span, f"неизвестное имя '{expr.name}'")
+            return None
         if isinstance(expr, Paren):
             return self._check_expr(expr.inner, env)
         if isinstance(expr, Range):
@@ -304,13 +339,41 @@ class Typer:
                 return ot.args[0]
             return None
         if isinstance(expr, MatchExpr):
-            self._check_expr(expr.subject, env)
+            subject_type = self._check_expr(expr.subject, env)
+            self._check_match_exhaustive(expr, subject_type)
             for pattern, body in expr.arms:
                 arm_env = dict(env)
-                self._bind_pattern(pattern, arm_env)
+                self._bind_pattern(pattern, arm_env, subject_type)
                 self._check_expr(body, arm_env)
             return None
+        if isinstance(expr, StructLit):
+            return self._check_struct_lit(expr, env)
         return None
+
+    def _check_struct_lit(self, expr, env: Dict[str, TypeRef]) -> Optional[TypeRef]:
+        """Проверить литерал доменного типа `Name { field: expr, ... }`."""
+        decl = self.types.get(expr.name)
+        if not isinstance(decl, StructDecl):
+            self._error(expr.span, f"неизвестный тип '{expr.name}'")
+            return None
+        for field_name, field_expr in expr.fields:
+            declared = next(
+                (f for f in decl.fields if f.name == field_name), None
+            )
+            if declared is None:
+                self._error(
+                    field_expr.span,
+                    f"у типа '{expr.name}' нет поля '{field_name}'",
+                )
+                continue
+            got = self._check_expr(field_expr, env)
+            if not type_eq(got, declared.ty):
+                self._error(
+                    field_expr.span,
+                    f"поле '{field_name}' типа '{expr.name}': "
+                    f"{fmt_type(got)} не соответствует {fmt_type(declared.ty)}",
+                )
+        return TypeRef(expr.name)
 
     def _check_binop(self, expr, lt, rt) -> Optional[TypeRef]:
         op = expr.op
@@ -391,6 +454,45 @@ class Typer:
                                     f"{fmt_type(at)} не соответствует "
                                     f"{fmt_type(pty)}")
             return ret_ty
+        # Встроенные конструкторы Option/Result: типизируются по аргументу.
+        if isinstance(callee, Name) and callee.name in ("Some", "Ok", "Err"):
+            if len(expr.args) != 1:
+                self._error(
+                    expr.span,
+                    f"конструктор '{callee.name}': ожидается 1 аргумент, "
+                    f"получено {len(expr.args)}",
+                )
+                for a in expr.args:
+                    self._check_expr(a, env)
+                return None
+            at = self._check_expr(expr.args[0], env)
+            if callee.name == "Some":
+                return TypeRef("Option", [at])
+            if callee.name == "Ok":
+                return TypeRef("Result", [at, None])
+            return TypeRef("Result", [None, at])
+        # Пользовательские перечисления: конструктор варианта.
+        if isinstance(callee, Name) and callee.name in self.variants:
+            enum_name, variant = self.variants[callee.name]
+            if len(expr.args) != len(variant.fields):
+                self._error(
+                    expr.span,
+                    f"вариант '{callee.name}': полей "
+                    f"{len(variant.fields)}, получено аргументов "
+                    f"{len(expr.args)}",
+                )
+                for a in expr.args:
+                    self._check_expr(a, env)
+                return None
+            for arg, fty in zip(expr.args, variant.fields):
+                at = self._check_expr(arg, env)
+                if not type_eq(at, fty):
+                    self._error(
+                        arg.span,
+                        f"аргумент варианта '{callee.name}': "
+                        f"{fmt_type(at)} не соответствует {fmt_type(fty)}",
+                    )
+            return TypeRef(enum_name)
         # Аргументы проверяются один раз: в цикле по параметрам (известная
         # функция) либо отдельно (неизвестная функция / не-имя в callee).
         if isinstance(callee, Name):
@@ -438,13 +540,72 @@ class Typer:
             return at is not None and at.name in pty.names
         return type_eq(at, pty)
 
-    def _bind_pattern(self, pattern, env: Dict[str, TypeRef]) -> None:
-        """Связывает имена шаблона match-выражения в окружение."""
+    def _bind_pattern(self, pattern, env: Dict[str, TypeRef],
+                      subject_type: Optional[TypeRef] = None) -> None:
+        """Связывает имена шаблона match-выражения в окружение.
+
+        Имена связываются с типом, соответствующим шаблону: wildcard —
+        с типом всего выражения, конструктор — с типом его аргумента.
+        Если тип неизвестен, связывается None (совместим со всем).
+        """
         if isinstance(pattern, PatternName):
-            env.setdefault(pattern.name, None)
+            env.setdefault(pattern.name, subject_type)
         elif isinstance(pattern, PatternCall):
+            sub_type = self._pattern_sub_type(pattern, subject_type)
             for sub in pattern.subs:
-                self._bind_pattern(sub, env)
+                if isinstance(sub, PatternName):
+                    env.setdefault(sub.name, sub_type)
+                else:
+                    self._bind_pattern(sub, env, sub_type)
+
+    def _pattern_sub_type(self, pattern, subject_type: Optional[TypeRef]):
+        """Тип, связываемый подшаблоном конструктора (best-effort)."""
+        if subject_type is None:
+            return None
+        name = subject_type.name
+        if name == "Option" and pattern.name == "Some":
+            return subject_type.args[0] if subject_type.args else None
+        if name == "Result":
+            if pattern.name == "Ok" and subject_type.args:
+                return subject_type.args[0]
+            if pattern.name == "Err" and len(subject_type.args) > 1:
+                return subject_type.args[1]
+        decl = self.types.get(name)
+        if isinstance(decl, EnumDecl):
+            for variant in decl.variants:
+                if variant.name == pattern.name and len(variant.fields) == 1:
+                    return variant.fields[0]
+        return None
+
+    def _check_match_exhaustive(self, expr, subject_type: Optional[TypeRef]) -> None:
+        """Проверить, что match перечисляет все варианты subject-перечисления."""
+        if subject_type is None:
+            return
+        name = subject_type.name
+        if name == "Option":
+            variants = {"Some", "None"}
+        elif name == "Result":
+            variants = {"Ok", "Err"}
+        elif name in self.types and isinstance(self.types[name], EnumDecl):
+            variants = {v.name for v in self.types[name].variants}
+        else:
+            return  # Неизвестный тип — не ограничиваем.
+        covered: set = set()
+        wildcard = False
+        for pattern, _body in expr.arms:
+            if isinstance(pattern, PatternName):
+                if pattern.name == "_":
+                    wildcard = True
+                else:
+                    covered.add(pattern.name)
+            elif isinstance(pattern, PatternCall):
+                covered.add(pattern.name)
+        if wildcard:
+            return
+        missing = variants - covered
+        if missing:
+            names = ", ".join(sorted(missing))
+            self._error(expr.span, f"match: не покрыты варианты: {names}")
 
     # -- утилиты -------------------------------------------------------------
 

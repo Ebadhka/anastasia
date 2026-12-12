@@ -5,16 +5,18 @@
 
   • типы: Int -> i64, Bool -> bool, Decimal -> f64, Str -> String,
     Char -> char, Unit -> (), Vec<T>, Option<T>, Result<T,E> -> Rust-типы
-    тех же имён; доменные записи идут по имени (struct в Rust должен быть
-    объявлен отдельно или сгенерирован позже);
+    тех же имён; доменные enum/struct эмитируются как Rust-объявления
+    (enum/struct) с теми же именами;
   • выражения: арифметика, сравнения, логика, унарные, вызовы функций,
     доступ к полям, литералы, скобки, диапазоны (включительный `a..b`
-    -> Rust `a..=b`);
+    -> Rust `a..=b`), конструкторы вариантов перечислений и литералы
+    записей (StructLit -> Rust-структурный литерал);
   • операторы: let/var (let mut для var), присваивание, if/else, while,
     for-in, return;
   • контракты: requires -> assert!, ensures -> debug_assert! (для функций
     с единственным терминальным return — каноническая форма по P2);
-  • match: только литеральные и wildcard-паттерны в выражении.
+  • match: литеральные, wildcard- и вариантные паттерны; варианты
+    доменных перечислений квидифицируются именем типа (Enum::Variant).
 
 Сознательные ограничения (задокументированы): sugar вроде цепочек методов,
 макросы, многовариантное сопоставление не разворачиваются — код пишется
@@ -28,6 +30,7 @@ from .ast import (
     Module, Function, Let, Assign, Return, If, For, While,
     ExprStmt, BinOp, UnaryOp, Range, Literal, Name, Call, FieldAccess,
     MatchExpr, Paren, PatternName, PatternCall, Index, VecLit,
+    StructLit, EnumDecl, StructDecl,
 )
 
 
@@ -176,6 +179,10 @@ class RustEmitter:
         # Имена переменных текущей функции, которым в Rust нужен mut
         # (заполняется перед кодогенерацией каждой функции).
         self._mut_names: frozenset = frozenset()
+        # Имя варианта перечисления -> (имя перечисления, число полей).
+        # Заполняется в emit_module по объявлениям EnumDecl; нужен, чтобы
+        # квалифицировать конструкторы вариантов (Enum::Variant).
+        self._variants: dict[str, tuple[str, int]] = {}
 
     # ---------------------------------------------------------------- helpers
     def line(self, text: str) -> None:
@@ -183,6 +190,24 @@ class RustEmitter:
 
     # ------------------------------------------------------------------ types
     rust_type = staticmethod(rust_type)
+
+    # ----------------------------------------------------------- decls (types)
+    def emit_enum_decl(self, decl) -> None:
+        """Enum Axiom -> Rust-объявление `enum` (варианты с полями — кортежи)."""
+        parts = []
+        for v in decl.variants:
+            if v.fields:
+                types = ", ".join(self.rust_type(f) for f in v.fields)
+                parts.append(f"{v.name}({types})")
+            else:
+                parts.append(v.name)
+        self.line(f"enum {decl.name} {{ {', '.join(parts)} }}")
+
+    def emit_struct_decl(self, decl) -> None:
+        """Struct Axiom -> Rust-объявление `struct` с теми же полями."""
+        fields = ", ".join(
+            f"{f.name}: {self.rust_type(f.ty)}" for f in decl.fields)
+        self.line(f"struct {decl.name} {{ {fields} }}")
 
     # ---------------------------------------------------------------- program
     def emit_module(self, module, entry: str = "main") -> str:
@@ -195,6 +220,21 @@ class RustEmitter:
         self.line("// переменная сразу перезаписывается. unused_assignments снят.")
         self.line("#![allow(unused_assignments)]")
         self.line("")
+        # Объявления типов (enum/struct) — до функций и шимов. Карта
+        # вариантов заполняется заранее: она нужна для квалифицированного
+        # вывода конструкторов доменных перечислений (Enum::Variant).
+        for decl in module.decls:
+            if isinstance(decl, EnumDecl):
+                for variant in decl.variants:
+                    self._variants[variant.name] = (
+                        decl.name, len(variant.fields))
+        for decl in module.decls:
+            if isinstance(decl, EnumDecl):
+                self.emit_enum_decl(decl)
+                self.out.append("")
+            elif isinstance(decl, StructDecl):
+                self.emit_struct_decl(decl)
+                self.out.append("")
         funcs = [d for d in module.decls if isinstance(d, Function)]
         entry_fn = next((f for f in funcs if f.name == entry), None)
         if entry_fn is None:
@@ -392,6 +432,14 @@ class RustEmitter:
         if isinstance(node, Name):
             if self.in_ensures and node.name == "result":
                 return "__result"
+            variant = self._variants.get(node.name)
+            if variant is not None:
+                # Вариант доменного перечисления — в Rust это путь
+                # Enum::Variant; qualifier обязателен, иначе имя не
+                # резолвится (варианты не импортируются в scope).
+                enum_name, n_fields = variant
+                if n_fields == 0:
+                    return f"{enum_name}::{node.name}"
             return node.name
         if isinstance(node, BinOp):
             rust_op = RUST_OPS.get(node.op, node.op)
@@ -408,6 +456,21 @@ class RustEmitter:
             return f"({node.op}{self.expr(node.operand)})"
         if isinstance(node, Call):
             callee = node.callee
+            # Конструктор варианта перечисления: Variant(args) -> Enum::Variant(args).
+            # Вариант без полей в Rust не вызывается как функция, поэтому
+            # для него (и для 0 аргументов) эмитим просто путь.
+            if isinstance(callee, Name) and callee.name in self._variants:
+                enum_name, n_fields = self._variants[callee.name]
+                if n_fields == 0 and not node.args:
+                    return f"{enum_name}::{callee.name}"
+                rendered = []
+                for a in node.args:
+                    src = self.expr(a)
+                    t = getattr(a, "ty", None)
+                    if t is not None and t.name == "Str":
+                        src = f"({src}).clone()"
+                    rendered.append(src)
+                return f"{enum_name}::{callee.name}({', '.join(rendered)})"
             # Встроенные методы контейнеров/примитивов: у Rust свои имена
             # и типы, поэтому транслируем явно.
             if isinstance(callee, FieldAccess):
@@ -457,6 +520,12 @@ class RustEmitter:
         if isinstance(node, VecLit):
             items = ", ".join(self.expr(it) for it in node.items)
             return f"vec![{items}]"
+        if isinstance(node, StructLit):
+            # Литерал доменного типа -> Rust-структурный литерал:
+            # `Point { x: 1, y: 2 }` (синтаксис совпадает).
+            fields = ", ".join(
+                f"{name}: {self.expr(value)}" for name, value in node.fields)
+            return f"{node.name} {{ {fields} }}"
         raise ValueError(f"rust-бэкенд: неизвестное выражение {type(node).__name__}")
 
     @staticmethod
@@ -521,14 +590,26 @@ class RustEmitter:
         parts.append("}")
         return "\n".join(parts)
 
+    def _qualify(self, name: str) -> str:
+        """Имя варианта доменного перечисления -> путь Enum::Variant.
+
+        Имена, не известные как варианты (переменные-шаблоны, встроенные
+        None/Some/Ok/Err), возвращаются как есть — в Rust они валидны.
+        """
+        variant = self._variants.get(name)
+        if variant is None:
+            return name
+        return f"{variant[0]}::{name}"
+
     def pattern(self, p) -> str:
         if isinstance(p, PatternCall):
+            base = self._qualify(p.name)
             subs = ", ".join(self.pattern(s) for s in p.subs)
             if subs:
-                return f"{p.name}({subs})"
-            return p.name
+                return f"{base}({subs})"
+            return base
         if isinstance(p, PatternName):
-            return p.name
+            return self._qualify(p.name)
         # литеральный шаблон
         value = p.literal if p.literal is not None else p.name
         if isinstance(value, bool):

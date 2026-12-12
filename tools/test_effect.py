@@ -1,11 +1,16 @@
 # -*- coding: utf-8 -*-
 """Тест системы эффектов (axiomc.typer).
 
-Проверяет компиляцию и проверку на ошибках:
+Проверяет композицию эффектов в изоляции от обязательности секций
+сигнатуры (docs/02 §5): здесь `check_module(..., require_sections=False)`,
+поэтому отсутствие `effects:`/`requires:`/`ensures:` не мешает кейсам.
+
+Проверяет:
   • Pure-вызовы разрешены всегда (нейтральный элемент);
   • вызов функции с эффектом E внутри функции без E — ошибка;
   • вложенные не-чистые вызовы разрешены, если эффект объявлен;
-  • функции без объявления эффектов считаются чистыми по умолчанию.
+  • отсутствие секции effects трактуется как Pure (для изолированной
+    проверки эффектов; в строгом режиме это отдельная ошибка).
 
 Каждый кейс — исходник; ожидаемое: либо None (ошибок быть не должно),
 либо точный список сообщений.
@@ -22,7 +27,7 @@ from axiomc.typer import check_module
 
 CASES = [
     # (описание, исходник, ожидаемые сообщения или None)
-    ("чистая функция без объявления — норма",
+    ("отсутствие секции effects трактуется как Pure (изолированно)",
      "module m\nfunc add(a: Int, b: Int) -> Int { return a + b }\n"
      "func main() -> Int { return add(1, 2) }\n",
      None),
@@ -73,7 +78,8 @@ def messages(src: str):
         module = parse(res.tokens, src)
     except ParseError as e:
         raise AssertionError(f"парсер не ожидал ошибок: {e}") from e
-    return [d.message for d in check_module(module)]
+    return [d.message for d in
+            check_module(module, require_sections=False)]
 
 
 def main() -> int:

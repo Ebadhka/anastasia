@@ -10,6 +10,10 @@
   • аргументы и арность вызовов функций;
   • `old(<expr>)` — только в ensures, типизируется в окружении без `result`;
   • `while` требует явный `invariant` (docs/02 §9);
+  • секции `effects:` / `requires:` / `ensures:` обязательны (docs/02 §5);
+    `requires: true` / `ensures: true` — канон для отсутствия ограничений.
+    `require_sections=False` отключает только эту проверку и используется
+    изолированными тестами других подсистем (CLI всегда строгий);
   • система эффектов: множества эффектов композитны; множество эффектов
     вызываемой функции должно входить в множество эффектов окружающей
     функции (Pure — нейтральный элемент, разрешён всегда).
@@ -156,7 +160,8 @@ class Typer:
 
     # -- внешний интерфейс --------------------------------------------------
 
-    def check_module(self, module: Module) -> List[Diagnostic]:
+    def check_module(self, module: Module,
+                     require_sections: bool = True) -> List[Diagnostic]:
         # Проход 1: собираем сигнатуры функций и объявления типов.
         for decl in module.decls:
             if isinstance(decl, Function):
@@ -166,6 +171,8 @@ class Typer:
                 self.functions[decl.name] = decl
                 self.effects[decl.name] = self._norm_effect(decl.effects)
                 self._check_effect_declaration(decl)
+                if require_sections:
+                    self._check_section_presence(decl)
             elif isinstance(decl, EnumDecl):
                 if decl.name in self.types:
                     self._error(decl.span,
@@ -229,6 +236,22 @@ class Typer:
                 self._error(fn.span,
                             f"неизвестный эффект '{name}' в объявлении "
                             f"функции '{fn.name}'")
+
+    def _check_section_presence(self, fn: "Function") -> None:
+        """Секции сигнатуры обязательны (docs/02-syntax.md §5).
+
+        Пустой requires/ensures означает отсутствие секции: для «нет
+        ограничений» канон — явный `requires: true` / `ensures: true`.
+        """
+        if fn.effects is None:
+            self._error(fn.span,
+                        f"функция '{fn.name}': обязательна секция effects:")
+        if not fn.requires:
+            self._error(fn.span,
+                        f"функция '{fn.name}': обязательна секция requires:")
+        if not fn.ensures:
+            self._error(fn.span,
+                        f"функция '{fn.name}': обязательна секция ensures:")
 
     def _check_function(self, fn: Function) -> None:
         env: Dict[str, TypeRef] = {p.name: p.ty for p in fn.params}
@@ -785,6 +808,12 @@ class Typer:
         return TypeRef("Int")
 
 
-def check_module(module: Module) -> List[Diagnostic]:
-    """Удобная обёртка: проверить модуль и вернуть diagnostics."""
-    return Typer().check_module(module)
+def check_module(module: Module,
+                 require_sections: bool = True) -> List[Diagnostic]:
+    """Удобная обёртка: проверить модуль и вернуть diagnostics.
+
+    ``require_sections=False`` отключает проверку обязательности секций
+    сигнатуры (docs/02 §5); используется только изолированными тестами
+    других подсистем. Боевые входы (CLI ``check``) всегда строгие.
+    """
+    return Typer().check_module(module, require_sections=require_sections)

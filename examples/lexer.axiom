@@ -3,6 +3,9 @@ module lexer
 // Точка входа: токенизирует фиксированный исходник и возвращает число
 // токенов. Нужна, чтобы пример проходной цепочки check → rust → rustc.
 func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
 {
     let src: Str = "func add(a: Int, b: Int) -> Int { return a + b }"
     let toks: Vec<Vec<Str>> = tokenize(src)
@@ -17,6 +20,9 @@ func main() -> Int
 // границ делаются через char_at (возвращает NUL за пределами строки),
 // а вложенные циклы останавливаются флагами.
 func tokenize(source: Str) -> Vec<Vec<Str>>
+  effects: Pure
+  requires: true
+  ensures: true
 {
     var tokens: Vec<Vec<Str>> = []
     var n: Int = source.len()
@@ -199,29 +205,44 @@ func tokenize(source: Str) -> Vec<Vec<Str>>
 }
 
 func is_digit(c: Str) -> Bool
+  effects: Pure
+  requires: true
+  ensures: true
 {
     var o: Int = ord(c)
     return o >= 48 and o <= 57
 }
 
 func is_alpha(c: Str) -> Bool
+  effects: Pure
+  requires: true
+  ensures: true
 {
     var o: Int = ord(c)
     return (o >= 65 and o <= 90) or (o >= 97 and o <= 122) or c == "_"
 }
 
 func is_alnum(c: Str) -> Bool
+  effects: Pure
+  requires: true
+  ensures: true
 {
     return is_alpha(c) or is_digit(c)
 }
 
 func is_keyword(w: Str) -> Bool
+  effects: Pure
+  requires: true
+  ensures: true
 {
     return w == "module" or w == "import" or w == "func" or w == "let" or w == "var" or w == "if" or w == "else" or w == "for" or w == "in" or w == "while" or w == "invariant" or w == "match" or w == "return" or w == "effects" or w == "requires" or w == "ensures" or w == "true" or w == "false" or w == "as" or w == "and" or w == "or" or w == "not" or w == "Unit"
 }
 
 // Составные операторы ищем первыми (длиннее — раньше), потом одинарные.
 func match_punct(src: Str, i: Int, n: Int) -> Str
+  effects: Pure
+  requires: true
+  ensures: true
 {
     var two: Str = ""
     if i + 1 < n

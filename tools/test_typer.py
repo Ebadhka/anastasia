@@ -26,6 +26,35 @@ from axiomc.typer import check_module
 
 
 CASES = [
+    # --- обязательные секции сигнатуры (docs/02 §5) -----------------------
+    # Строгий режим (4-й элемент True); остальные кейсы проверяют другие
+    # подсистемы и идут с require_sections=False.
+    ("все секции сигнатуры отсутствуют — три ошибки",
+     'module m\nfunc main() -> Int { return 0 }',
+     ["функция 'main': обязательна секция effects:",
+      "функция 'main': обязательна секция requires:",
+      "функция 'main': обязательна секция ensures:"],
+     True),
+    ("отсутствует только effects",
+     'module m\nfunc main() -> Int\n  requires: true\n  ensures: true\n'
+     '{ return 0 }',
+     ["функция 'main': обязательна секция effects:"],
+     True),
+    ("отсутствует только requires",
+     'module m\nfunc main() -> Int\n  effects: Pure\n  ensures: true\n'
+     '{ return 0 }',
+     ["функция 'main': обязательна секция requires:"],
+     True),
+    ("отсутствует только ensures",
+     'module m\nfunc main() -> Int\n  effects: Pure\n  requires: true\n'
+     '{ return 0 }',
+     ["функция 'main': обязательна секция ensures:"],
+     True),
+    ("канон: effects/requires/ensures на месте",
+     'module m\nfunc main() -> Int\n  effects: Pure\n  requires: true\n'
+     '  ensures: true\n{ return 0 }',
+     [],
+     True),
     # --- фикс 1: пустой вектор совместим с любым Vec<T> -------------------
     ("пустой вектор присваивается к Vec<Int>",
      'module m\nfunc main() -> Int { let v: Vec<Int> = []\nreturn 0 }',
@@ -267,8 +296,13 @@ CASES = [
 ]
 
 
-def check(src: str):
-    """Прогон источника через лексер/парсер/чекер; список сообщений."""
+def check(src: str, require_sections: bool = False):
+    """Прогон источника через лексер/парсер/чекер; список сообщений.
+
+    По умолчанию проверка секций сигнатуры отключена: большинство кейсов
+    точечно проверяют другие правила и не обязаны быть каноническими
+    программами. Кейсы про секции передают require_sections=True.
+    """
     res = tokenize(src)
     if res.errors:
         raise AssertionError("лексер не ожидал ошибок: "
@@ -278,7 +312,9 @@ def check(src: str):
     except ParseError as e:
         raise AssertionError(f"парсер не ожидал ошибок: {e}") from e
     # Предупреждения (неиспользуемые привязки и т.п.) не считаются ошибками.
-    return [d.message for d in check_module(module) if not d.warning]
+    return [d.message for d in
+            check_module(module, require_sections=require_sections)
+            if not d.warning]
 
 
 def matches(actual: list, expected: list) -> bool:
@@ -299,9 +335,11 @@ def matches(actual: list, expected: list) -> bool:
 
 def main() -> int:
     failures = 0
-    for label, src, expected in CASES:
+    for case in CASES:
+        label, src, expected = case[0], case[1], case[2]
+        strict = len(case) > 3 and case[3]
         try:
-            actual = check(src)
+            actual = check(src, require_sections=strict)
         except AssertionError as e:
             print(f"[ FAIL ] {label}: {e}")
             failures += 1

@@ -1,0 +1,56 @@
+// Сгенерировано компилятором Axiom. Не редактировать вручную.
+// Эмиттер всегда скобкизует выражения полностью; предупреждения
+// о redundant parentheses снимаются этой директивой.
+#![allow(unused_parens)]
+// В Axiom объявление переменной требует инициализатора, поэтому
+// бэкенд порождает let mut с мёртвым начальным значением, когда
+// переменная сразу перезаписывается. unused_assignments снят.
+#![allow(unused_assignments)]
+
+fn sum_range(from: i64, to: i64) -> i64 {
+    assert!(true);  // requires
+    let mut acc: i64 = 0;
+    for i in (from..=to) {
+        acc = (acc + i);
+    }
+    let __result: i64 = acc;
+    debug_assert!((__result >= 0));  // ensures
+    return __result;
+}
+
+fn empty_sum() -> i64 {
+    assert!(true);  // requires
+    let mut acc: i64 = 0;
+    for i in (5..=1) {
+        acc = (acc + i);
+    }
+    let __result: i64 = acc;
+    debug_assert!((__result == 0));  // ensures
+    return __result;
+}
+
+fn count_even(from: i64, to: i64) -> i64 {
+    assert!(true);  // requires
+    let mut i: i64 = from;
+    let mut count: i64 = 0;
+    // invariant: (i >= from)
+    while (i <= to) {
+        if ((i % 2) == 0) {
+            count = (count + 1);
+        }
+        i = (i + 1);
+    }
+    let __result: i64 = count;
+    debug_assert!((__result >= 0));  // ensures
+    return __result;
+}
+
+fn main() {
+    assert!(true);  // requires
+    let s: i64 = sum_range(1, 10);
+    let e: i64 = empty_sum();
+    let c: i64 = count_even(1, 10);
+    let __result: i64 = ((s + e) + c);
+    debug_assert!((__result > 0));  // ensures
+    println!("{}", __result);
+}

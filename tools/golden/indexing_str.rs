@@ -1,0 +1,14 @@
+// Сгенерировано компилятором Axiom. Не редактировать вручную.
+// Эмиттер всегда скобкизует выражения полностью; предупреждения
+// о redundant parentheses снимаются этой директивой.
+#![allow(unused_parens)]
+// В Axiom объявление переменной требует инициализатора, поэтому
+// бэкенд порождает let mut с мёртвым начальным значением, когда
+// переменная сразу перезаписывается. unused_assignments снят.
+#![allow(unused_assignments)]
+
+fn main() {
+    let s: String = "axiom".to_string();
+    let __result: char = (s).chars().nth((0) as usize).unwrap();
+    println!("{}", __result);
+}

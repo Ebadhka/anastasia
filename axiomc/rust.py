@@ -512,11 +512,18 @@ class RustEmitter:
             # Включительный диапазон: a..=b (оба конца включительно).
             return f"({self.expr(node.start)}..={self.expr(node.end)})"
         if isinstance(node, Index):
-            # Rust-индексация: у Vec<T> это T по индексу usize; у String
-            # индексация даёт u8 (байт), а не char — полный Char-семантичный
-            # уровень (char-литералы, символьная индексация) остаётся задачей
-            # бэкенда (см. ограничения в шапке модуля).
-            return f"({self.expr(node.obj)})[{self.expr(node.index)}]"
+            obj_src = self.expr(node.obj)
+            obj_ty = getattr(node.obj, "ty", None)
+            if obj_ty is not None and obj_ty.name == "Str":
+                # Семантика Axiom: строка индексируется по Char; выход
+                # за границы и отрицательные индексы — ошибка времени
+                # выполнения (как в VM): chars().nth + unwrap.
+                return (
+                    f"({obj_src}).chars().nth("
+                    f"({self.expr(node.index)}) as usize).unwrap()"
+                )
+            # Rust-индексация: у Vec<T> это T по индексу usize.
+            return f"({obj_src})[{self.expr(node.index)}]"
         if isinstance(node, VecLit):
             items = ", ".join(self.expr(it) for it in node.items)
             return f"vec![{items}]"

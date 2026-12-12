@@ -1,0 +1,38 @@
+// Сгенерировано компилятором Axiom. Не редактировать вручную.
+// Эмиттер всегда скобкизует выражения полностью; предупреждения
+// о redundant parentheses снимаются этой директивой.
+#![allow(unused_parens)]
+// В Axiom объявление переменной требует инициализатора, поэтому
+// бэкенд порождает let mut с мёртвым начальным значением, когда
+// переменная сразу перезаписывается. unused_assignments снят.
+#![allow(unused_assignments)]
+
+fn add(a: i64, b: i64) -> i64 {
+    assert!(true);  // requires
+    let __result: i64 = (a + b);
+    debug_assert!((__result == (a + b)));  // ensures
+    return __result;
+}
+
+fn fact(n: i64) -> i64 {
+    assert!((n >= 0));  // requires
+    let mut acc: i64 = 1;
+    let mut i: i64 = 1;
+    // invariant: ((i >= 1) && (acc >= 1))
+    while (i <= n) {
+        acc = (acc * i);
+        i = (i + 1);
+    }
+    let __result: i64 = acc;
+    debug_assert!((__result >= 1));  // ensures
+    return __result;
+}
+
+fn main() {
+    assert!(true);  // requires
+    let x: i64 = add(3, 4);
+    let f: i64 = fact(5);
+    let __result: i64 = (x + f);
+    debug_assert!((__result > 0));  // ensures
+    println!("{}", __result);
+}

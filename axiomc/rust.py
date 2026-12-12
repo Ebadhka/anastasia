@@ -1,0 +1,510 @@
+"""Трансляция ядра Axiom в Rust.
+
+Цель — доказать бэкенд-стратегию: программа на Axiom компилируется в
+идиоматичный, безопасный Rust. Покрываемое подмножество:
+
+  • типы: Int -> i64, Bool -> bool, Decimal -> f64, Str -> String,
+    Char -> char, Unit -> (), Vec<T>, Option<T>, Result<T,E> -> Rust-типы
+    тех же имён; доменные записи идут по имени (struct в Rust должен быть
+    объявлен отдельно или сгенерирован позже);
+  • выражения: арифметика, сравнения, логика, унарные, вызовы функций,
+    доступ к полям, литералы, скобки, диапазоны (включительный `a..b`
+    -> Rust `a..=b`);
+  • операторы: let/var (let mut для var), присваивание, if/else, while,
+    for-in, return;
+  • контракты: requires -> assert!, ensures -> debug_assert! (для функций
+    с единственным терминальным return — каноническая форма по P2);
+  • match: только литеральные и wildcard-паттерны в выражении.
+
+Сознательные ограничения (задокументированы): sugar вроде цепочек методов,
+макросы, многовариантное сопоставление не разворачиваются — код пишется
+в каноне (см. 01-principles.md P2).
+"""
+from __future__ import annotations
+
+import dataclasses
+
+from .ast import (
+    Module, Function, Let, Assign, Return, If, For, While,
+    ExprStmt, BinOp, UnaryOp, Range, Literal, Name, Call, FieldAccess,
+    MatchExpr, Paren, PatternName, PatternCall, Index, VecLit,
+)
+
+
+# ---------------------------------------------------------------------------
+# Функции поддержки встроенных сущностей (семантика рантайма Axiom)
+# ---------------------------------------------------------------------------
+# Эмиттер вставляет только те шимы, которые действительно используются.
+_SHIM_OR = """fn ord(s: &str) -> i64 {
+    // Упрощение: для пустой строки возвращаем 0 (рантайм Axiom дал бы ошибку).
+    s.chars().next().map(|c| c as i64).unwrap_or(0)
+}"""
+
+_SHIM_CHR = """fn chr(code: i64) -> String {
+    if !(0..=0x10FFFF).contains(&code) {
+        panic!("chr: код вне диапазона Unicode (0..0x10FFFF)");
+    }
+    // Паразиты суррогатного диапазона Unicode не представимы как char:
+    // возвращаем replacement-символ (упрощение бэкенда).
+    char::from_u32(code as u32).unwrap_or('\\u{FFFD}').to_string()
+}"""
+
+_SHIM_CHAR_AT = """fn char_at(s: &str, i: i64) -> String {
+    // Контракт Axiom: за пределами строки возвращается NUL-символ.
+    if i >= 0 {
+        match s.chars().nth(i as usize) {
+            Some(c) => c.to_string(),
+            None => "\\u{0}".to_string(),
+        }
+    } else {
+        "\\u{0}".to_string()
+    }
+}"""
+
+_SHIMS = {
+    "ord": _SHIM_OR,
+    "chr": _SHIM_CHR,
+    "char_at": _SHIM_CHAR_AT,
+}
+
+# Встроенные функции, принимающие строку первым аргументом (шимы пишут
+# параметр как &str, поэтому на месте вызова передаём ссылку на данные).
+_SHIM_STR_ARGS = frozenset({"ord", "char_at"})
+
+
+def _collect_used_builtins(module, names: frozenset) -> set:
+    """Найти имена встроенных функций, используемые в модуле (вызовы)."""
+    used = set()
+
+    def visit(value):
+        if dataclasses.is_dataclass(value):
+            if (isinstance(value, Call) and isinstance(value.callee, Name)
+                    and value.callee.name in names):
+                used.add(value.callee.name)
+            for field in dataclasses.fields(value):
+                visit(getattr(value, field.name, None))
+        elif isinstance(value, (list, tuple)):
+            for item in value:
+                visit(item)
+
+    for decl in module.decls:
+        visit(decl)
+    return used
+
+
+# ---------------------------------------------------------------------------
+# Операции и базовые типы
+# ---------------------------------------------------------------------------
+RUST_OPS = {
+    "+": "+", "-": "-", "*": "*", "/": "/", "%": "%",
+    "==": "==", "!=": "!=", "<": "<", "<=": "<=", ">": ">", ">=": ">=",
+    "and": "&&", "or": "||",
+}
+
+
+def rust_type(t) -> str:
+    """Axiom TypeRef -> строка Rust-типа."""
+    if t is None:
+        return "()"
+    name = t.name
+    basic = {
+        "Int": "i64",
+        "Bool": "bool",
+        "Decimal": "f64",
+        "Str": "String",
+        "Unit": "()",
+        "Char": "char",
+    }
+    if name in basic:
+        return basic[name]
+    args = [rust_type(a) for a in t.args]
+    if name == "Vec":
+        return f"Vec<{args[0]}>"
+    if name == "Option":
+        return f"Option<{args[0]}>"
+    if name == "Result":
+        return f"Result<{args[0]}, {args[1]}>"
+    # доменный тип — используем имя как есть (структура объявлена отдельно)
+    return name
+
+
+# ---------------------------------------------------------------------------
+# Эмиттер
+# ---------------------------------------------------------------------------
+class RustEmitter:
+    def __init__(self):
+        self.out: list[str] = []
+        self.indent = 0
+        self.in_ensures = False  # во время ensures result связан с __result
+        # Исходное имя -> переименованное имя функции. Используется, когда
+        # генерируется обёртка fn main(), а в модуле уже есть функция с таким
+        # именем (её переименовываем, чтобы избежать конфликта определений).
+        self._fn_renames: dict[str, str] = {}
+
+    # ---------------------------------------------------------------- helpers
+    def line(self, text: str) -> None:
+        self.out.append("    " * self.indent + text)
+
+    # ------------------------------------------------------------------ types
+    rust_type = staticmethod(rust_type)
+
+    # ---------------------------------------------------------------- program
+    def emit_module(self, module, entry: str = "main") -> str:
+        self.line("// Сгенерировано компилятором Axiom. Не редактировать вручную.")
+        self.line("// Эмиттер всегда скобкизует выражения полностью; предупреждения")
+        self.line("// о redundant parentheses снимаются этой директивой.")
+        self.line("#![allow(unused_parens)]")
+        self.line("")
+        funcs = [d for d in module.decls if isinstance(d, Function)]
+        entry_fn = next((f for f in funcs if f.name == entry), None)
+        if entry_fn is None:
+            entry_fn = next((f for f in funcs if not f.params), None)
+        if entry_fn is None:
+            raise ValueError(
+                f"rust-бэкенд: не найдена функция-вход '{entry}' "
+                "(и ни одной функции без параметров)")
+        # Если точка входа не называется main, ниже генерируется обёртка
+        # fn main(); функция модуля с именем main переименовываем, чтобы
+        # два определения fn main() не конфликтовали.
+        if entry_fn.name != "main" and any(f.name == "main" for f in funcs):
+            taken = {f.name for f in funcs if f is not entry_fn}
+            new_name = "main_1"
+            while new_name in taken:
+                new_name = f"main_{int(new_name.split('_')[-1]) + 1}"
+            self._fn_renames["main"] = new_name
+            taken.add(new_name)
+        # Встроенные сущности уровня ядра (ord/chr/char_at): эмитим только
+        # те шимы, которые действительно используются в модуле.
+        for name in sorted(_collect_used_builtins(module, frozenset(_SHIMS))):
+            self.line(_SHIMS[name])
+            self.out.append("")
+        for fn in funcs:
+            if fn is entry_fn:
+                continue
+            self.emit_function(fn)
+            self.out.append("")
+        if entry_fn.name == "main":
+            self.emit_main(entry_fn)
+        else:
+            self.emit_function(entry_fn)
+            self.out.append("")
+            self.line("fn main() {")
+            self.indent += 1
+            if self.rust_type(entry_fn.return_ty) == "()":
+                self.line(f"{entry_fn.name}();")
+            else:
+                self.line(f'println!("{{}}", {entry_fn.name}());')
+            self.indent -= 1
+            self.line("}")
+        return "\n".join(self.out) + "\n"
+
+    # --------------------------------------------------------------- function
+    def emit_function(self, fn) -> None:
+        name = self._fn_renames.get(fn.name, fn.name)
+        params = ", ".join(f"{p.name}: {self.rust_type(p.ty)}" for p in fn.params)
+        ret = self.rust_type(fn.return_ty)
+        self.line(f"fn {name}({params}) -> {ret} {{")
+        self.indent += 1
+        # предусловия -> assert!
+        for req in fn.requires:
+            self.line(f"assert!({self.expr(req)});  // requires")
+        tail = self.take_tail(fn) if fn.ensures else None
+        if tail is not None:
+            pre, val = tail
+            for s in pre:
+                self.emit_stmt(s)
+            self.line(f"let __result: {ret} = {self.expr(val)};")
+            self.emit_ensures(fn.ensures)
+            self.line("return __result;")
+        else:
+            for s in fn.body:
+                self.emit_stmt(s)
+            if not self.has_return(fn.body) and ret != "()":
+                self.line(f'panic!("функция {fn.name}: нет терминального return");')
+        self.indent -= 1
+        self.line("}")
+
+    def emit_main(self, fn) -> None:
+        """Точка входа: функция main печатает результат."""
+        ret = self.rust_type(fn.return_ty)
+        self.line("fn main() {")
+        self.indent += 1
+        for req in fn.requires:
+            self.line(f"assert!({self.expr(req)});  // requires")
+        tail = self.take_tail(fn)
+        if tail is not None and ret != "()":
+            pre, val = tail
+            for s in pre:
+                self.emit_stmt(s)
+            self.line(f"let __result: {ret} = {self.expr(val)};")
+            self.emit_ensures(fn.ensures)
+            self.line('println!("{}", __result);')
+        else:
+            for s in fn.body:
+                self.emit_stmt(s)
+            if ret != "()":
+                self.line('panic!("функция main: нет терминального return");')
+        self.indent -= 1
+        self.line("}")
+
+    # ------------------------------------------------------------- tail/return
+    @staticmethod
+    def take_tail(fn):
+        """(предикаты, значение терминального return) или None.
+
+        Работает только для канонической формы: единственный терминальный
+        return в конце тела (P2).
+        """
+        body = fn.body
+        if not body:
+            return None
+        last = body[-1]
+        if not isinstance(last, Return) or last.value is None:
+            return None
+        if any(isinstance(s, Return) for s in body[:-1]):
+            return None
+        return body[:-1], last.value
+
+    @staticmethod
+    def has_return(body) -> bool:
+        return any(isinstance(s, Return) for s in body)
+
+    # --------------------------------------------------------------- ensures
+    def emit_ensures(self, ensures) -> None:
+        if not ensures:
+            return
+        self.in_ensures = True
+        try:
+            for ens in ensures:
+                self.line(f"debug_assert!({self.expr(ens)});  // ensures")
+        finally:
+            self.in_ensures = False
+
+    # ------------------------------------------------------------ statements
+    def emit_stmt(self, stmt) -> None:
+        if isinstance(stmt, Let):
+            keyword = "let mut" if stmt.mutable else "let"
+            self.line(
+                f"{keyword} {stmt.name}: {self.rust_type(stmt.ty)}"
+                f" = {self.expr(stmt.value)};"
+            )
+        elif isinstance(stmt, Assign):
+            self.line(f"{stmt.name} = {self.expr(stmt.value)};")
+        elif isinstance(stmt, Return):
+            if stmt.value is None:
+                self.line("return;")
+            else:
+                self.line(f"return {self.expr(stmt.value)};")
+        elif isinstance(stmt, If):
+            self.line(f"if {self.expr(stmt.cond)} {{")
+            self.indent += 1
+            self.emit_block(stmt.then_branch)
+            self.indent -= 1
+            if stmt.else_branch:
+                self.line("} else {")
+                self.indent += 1
+                self.emit_block(stmt.else_branch)
+                self.indent -= 1
+                self.line("}")
+            else:
+                self.line("}")
+        elif isinstance(stmt, For):
+            # итерируемое выражение должно быть Rust-итерируемым
+            # (Vec<T> и т.п.) — см. ограничения в шапке модуля
+            self.line(f"for {stmt.var} in {self.expr(stmt.iterable)} {{")
+            self.indent += 1
+            self.emit_block(stmt.body)
+            self.indent -= 1
+            self.line("}")
+        elif isinstance(stmt, While):
+            if stmt.invariant is not None:
+                # инвариант — обязательство (P4); в Rust-бэкенде фиксируется
+                # комментарием, рантайм-проверка остаётся за VM
+                self.line(f"// invariant: {self.expr(stmt.invariant)}")
+            self.line(f"while {self.expr(stmt.cond)} {{")
+            self.indent += 1
+            self.emit_block(stmt.body)
+            self.indent -= 1
+            self.line("}")
+        elif isinstance(stmt, ExprStmt):
+            self.line(f"{self.expr(stmt.expr)};")
+        else:
+            raise ValueError(
+                f"rust-бэкенд: неизвестный statement {type(stmt).__name__}"
+            )
+
+    def emit_block(self, stmts) -> None:
+        for stmt in stmts:
+            self.emit_stmt(stmt)
+
+    # ----------------------------------------------------------- expressions
+    def expr(self, node) -> str:
+        if isinstance(node, Paren):
+            return f"({self.expr(node.inner)})"
+        if isinstance(node, Literal):
+            return self.literal(node)
+        if isinstance(node, Name):
+            if self.in_ensures and node.name == "result":
+                return "__result"
+            return node.name
+        if isinstance(node, BinOp):
+            rust_op = RUST_OPS.get(node.op, node.op)
+            left = self.expr(node.left)
+            right = self.expr(node.right)
+            if node.op == "+" and self._is_string_concat(node):
+                # В Rust нельзя складывать String со String (owned + owned)
+                # и нельзя складывать String/char со String/char напрямую —
+                # генерируем format!-конкатенацию, которая работает для всех
+                # комбинаций Str/Char и даёт тип String.
+                return f'format!("{{}}{{}}", {left}, {right})'
+            return f"({left} {rust_op} {right})"
+        if isinstance(node, UnaryOp):
+            return f"({node.op}{self.expr(node.operand)})"
+        if isinstance(node, Call):
+            callee = node.callee
+            # Встроенные методы контейнеров/примитивов: у Rust свои имена
+            # и типы, поэтому транслируем явно.
+            if isinstance(callee, FieldAccess):
+                obj = self.expr(callee.obj)
+                if callee.field == "len":
+                    # Rust String/Vec.len() -> usize; Axiom Int -> i64
+                    return f"({obj}.len() as i64)"
+                if callee.field == "to_str":
+                    return f"({obj}.to_string())"
+            # Axiom-строки неизменяемы и могут использоваться повторно,
+            # тогда как plain-перенос owned String в Rust переместил бы
+            # значение. Поэтому на месте вызова пользовательской функции
+            # строковый аргумент клонируем, а шимам, принимающим &str,
+            # передаём ссылку (для Char-аргумента — ссылку на его строку).
+            args = []
+            for a in node.args:
+                rendered = self.expr(a)
+                t = getattr(a, "ty", None)
+                if isinstance(callee, Name) and callee.name in _SHIM_STR_ARGS:
+                    if t is not None and t.name == "Str":
+                        rendered = f"&({rendered})"
+                    elif t is not None and t.name == "Char":
+                        rendered = f"&({rendered}).to_string()"
+                elif isinstance(callee, Name) and t is not None and t.name == "Str":
+                    rendered = f"({rendered}).clone()"
+                args.append(rendered)
+            # Имя функции может быть переименовано (см. _fn_renames),
+            # когда генерируется обёртка fn main().
+            if isinstance(callee, Name):
+                callee_src = self._fn_renames.get(callee.name, callee.name)
+            else:
+                callee_src = self.expr(callee)
+            return f"{callee_src}({', '.join(args)})"
+        if isinstance(node, FieldAccess):
+            return f"{self.expr(node.obj)}.{node.field}"
+        if isinstance(node, MatchExpr):
+            return self.match_expr(node)
+        if isinstance(node, Range):
+            # Включительный диапазон: a..=b (оба конца включительно).
+            return f"({self.expr(node.start)}..={self.expr(node.end)})"
+        if isinstance(node, Index):
+            # Rust-индексация: у Vec<T> это T по индексу usize; у String
+            # индексация даёт u8 (байт), а не char — полный Char-семантичный
+            # уровень (char-литералы, символьная индексация) остаётся задачей
+            # бэкенда (см. ограничения в шапке модуля).
+            return f"({self.expr(node.obj)})[{self.expr(node.index)}]"
+        if isinstance(node, VecLit):
+            items = ", ".join(self.expr(it) for it in node.items)
+            return f"vec![{items}]"
+        raise ValueError(f"rust-бэкенд: неизвестное выражение {type(node).__name__}")
+
+    @staticmethod
+    def literal(node) -> str:
+        value = node.value
+        if isinstance(value, bool):
+            return "true" if value else "false"
+        if isinstance(value, float):
+            # Rust-литералы float требуют точки; repr всегда её сохраняет
+            return repr(value)
+        if isinstance(value, str):
+            return f'"{RustEmitter.escape_string(value)}".to_string()'
+        return repr(value)
+
+    # Экранирование для Rust-строковых литералов. Управляющие символы
+    # (включая CR из Axiom-литералов "\r") не допускаются в строку как есть.
+    _STRING_ESCAPES = {
+        "\\": "\\\\",
+        '"': '\\"',
+        "\n": "\\n",
+        "\r": "\\r",
+        "\t": "\\t",
+        "\0": "\\0",
+    }
+
+    @staticmethod
+    def escape_string(value: str) -> str:
+        out: list[str] = []
+        for ch in value:
+            esc = RustEmitter._STRING_ESCAPES.get(ch)
+            if esc is not None:
+                out.append(esc)
+            elif ord(ch) < 0x20:
+                # Прочие управляющие символы — Unicode-эскапой \u{XXXX}
+                out.append("\\u{%04X}" % ord(ch))
+            else:
+                out.append(ch)
+        return "".join(out)
+
+    @staticmethod
+    def _is_string_concat(node) -> bool:
+        """True, если бинарный `+` — строковая конкатенация.
+
+        Опираемся на аннотацию типов (expr.ty), проставленную чекером:
+        хотя бы один операнд имеет тип Str или Char. Если аннотаций нет
+        (эмиттер запущен без чекера), считаем, что это арифметика —
+        безопасный откат к прежнему поведению.
+        """
+        left = getattr(node.left, "ty", None)
+        right = getattr(node.right, "ty", None)
+        for t in (left, right):
+            if t is not None and t.name in ("Str", "Char"):
+                return True
+        return False
+
+    def match_expr(self, node) -> str:
+        """match в Rust — выражение, генерируем его текстом без отступов."""
+        parts = [f"match {self.expr(node.subject)} {{"]
+        for pattern, body in node.arms:
+            parts.append(f"    {self.pattern(pattern)} => {{ {self.expr(body)} }},")
+        parts.append('    _ => panic!("match: non-exhaustive"),')
+        parts.append("}")
+        return "\n".join(parts)
+
+    def pattern(self, p) -> str:
+        if isinstance(p, PatternCall):
+            subs = ", ".join(self.pattern(s) for s in p.subs)
+            if subs:
+                return f"{p.name}({subs})"
+            return p.name
+        if isinstance(p, PatternName):
+            return p.name
+        # литеральный шаблон
+        value = p.literal if p.literal is not None else p.name
+        if isinstance(value, bool):
+            return "true" if value else "false"
+        return repr(value)
+
+
+# ---------------------------------------------------------------------------
+# Точка входа
+# ---------------------------------------------------------------------------
+def transpile(module, entry: str = "main") -> str:
+    """Транслирует AST-модуль Axiom в текст Rust-программы.
+
+    Функция `entry` становится точкой входа: если она называется `main`,
+    её тело печатает результат; иначе генерируется обёртка main().
+
+    Перед кодогенерацией прогоняется чекер типов: он аннотирует `expr.ty`,
+    который эмиттер использует, чтобы корректно генерировать строковую
+    конкатенацию (format! вместо невалидного для Rust `+` у String).
+    Предупреждения о типах не блокируют кодогенерацию — проверка типов
+    остаётся отдельным этапом компиляции.
+    """
+    from .typer import Typer
+    Typer().check_module(module)
+    return RustEmitter().emit_module(module, entry)

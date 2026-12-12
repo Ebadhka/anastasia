@@ -1,0 +1,10 @@
+module broken_range
+
+// Неверные типы границ диапазона: чекер должен отказать.
+func bad_range() -> Int
+  effects: Pure
+{
+    let x: Int = "hello"..5     // Str — не может быть началом диапазона
+    let y: Int = 1..true        // Bool — не может быть концом диапазона
+    return x + y
+}

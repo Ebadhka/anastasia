@@ -1,0 +1,246 @@
+"""AST узлы языка Axiom.
+
+Дерево выражений/объявлений, которое строит парсер и которое потребляют
+проверка типов, VM и кодогенератор. Узлы — неизменяемые dataclasses.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import List, Optional
+
+
+# ---------------------------------------------------------------------------
+# Типы (поверхность, как в 03-types-effects.md)
+# ---------------------------------------------------------------------------
+@dataclass(frozen=True)
+class TypeRef:
+    """Ссылка на тип: базовый, доменный или дженерик.
+
+    name  — имя типа ("Int", "Money", "Vec", "Option", "Result")
+    args  — аргументы дженериков (пустой список для базовых)
+    """
+    name: str
+    args: List["TypeRef"] = field(default_factory=list)
+
+    def __str__(self) -> str:
+        if not self.args:
+            return self.name
+        return f"{self.name}[{', '.join(str(a) for a in self.args)}]"
+
+
+# ---------------------------------------------------------------------------
+# Выражения
+# ---------------------------------------------------------------------------
+class Expr:
+    """Базовый класс выражения.
+
+    Не является dataclass, чтобы наследники могли свободно определять
+    свои поля (включая обязательные после «необязательных»).
+    """
+    span: tuple = ()  # (line, col) — для диагностики
+
+    def with_span(self, pos) -> "Expr":
+        """Проставить позицию узла и вернуть его же (цепочки в парсере).
+
+        `pos` — токен с атрибутами `line`/`col` (например, Token)
+        или кортеж `(line, col)`.
+        """
+        if isinstance(pos, tuple):
+            self.span = pos
+        else:
+            self.span = (pos.line, pos.col)
+        return self
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}({self.__dict__!r})"
+
+
+@dataclass
+class Import:
+    module: str
+    alias: Optional[str] = None
+
+
+@dataclass
+class Paren(Expr):
+    inner: Expr
+
+
+# ---------------------------------------------------------------------------
+# Паттерны (match)
+# ---------------------------------------------------------------------------
+@dataclass
+class Pattern:
+    name: Optional[str] = None
+    literal: object = None
+
+
+@dataclass
+class PatternName(Pattern):
+    """Шаблон-имя: связывает значение с именем."""
+
+    name: str = None
+
+
+@dataclass
+class PatternCall(Pattern):
+    """Шаблон-вызов: конструктор с аргументами, например Some(x)."""
+
+    name: str = None
+    subs: List[Pattern] = field(default_factory=list)
+
+
+@dataclass
+class Literal(Expr):
+    value: object
+    ty: Optional[TypeRef] = None
+
+
+@dataclass
+class Name(Expr):
+    name: str
+    # span проставляется парсером (позиция токена имени)
+    ty: Optional[TypeRef] = None
+
+
+@dataclass
+class Call(Expr):
+    callee: Expr
+    args: List[Expr] = field(default_factory=list)
+    ty: Optional[TypeRef] = None
+
+
+@dataclass
+class BinOp(Expr):
+    op: str          # + - * / == != < <= > >=
+    left: Expr
+    right: Expr
+    ty: Optional[TypeRef] = None
+
+
+@dataclass
+class Range(Expr):
+    """Выражение диапазона.
+
+    `start..end` — включительный диапазон (решение по синтаксису:
+    `1..5` содержит 1, 2, 3, 4, 5; пустой диапазон допустим и не даёт
+    итераций). Поддерживается только для целых чисел.
+    """
+    start: Expr
+    end: Expr
+    ty: Optional[TypeRef] = None
+
+
+@dataclass
+class UnaryOp(Expr):
+    op: str          # - !
+    operand: Expr
+    ty: Optional[TypeRef] = None
+
+
+@dataclass
+class MatchExpr(Expr):
+    subject: Expr
+    arms: List[tuple] = field(default_factory=list)  # [(pattern, body), ...]
+
+
+# ---------------------------------------------------------------------------
+# Объявления и statements
+# ---------------------------------------------------------------------------
+@dataclass
+class Let:
+    name: str
+    ty: TypeRef
+    value: Expr
+    mutable: bool = False  # True для var
+    span: tuple = ()  # (line, col) — для диагностики
+
+
+@dataclass
+class Assign:
+    name: str
+    value: Expr
+    span: tuple = ()
+
+
+@dataclass
+class Return(Expr):
+    value: Optional[Expr] = None
+
+
+@dataclass
+class If:
+    cond: Expr
+    then_branch: List[object] = field(default_factory=list)
+    else_branch: List[object] = field(default_factory=list)
+    span: tuple = ()
+
+
+@dataclass
+class For:
+    var: str
+    var_ty: Optional[TypeRef]
+    iterable: Expr
+    body: List[object] = field(default_factory=list)
+    span: tuple = ()
+
+
+@dataclass
+class While:
+    cond: Expr
+    invariant: Optional[Expr]
+    body: List[object] = field(default_factory=list)
+    span: tuple = ()
+
+
+@dataclass
+class ExprStmt:
+    expr: Expr
+    span: tuple = ()
+
+
+@dataclass
+class FieldAccess(Expr):
+    obj: Expr
+    field: str
+
+
+@dataclass
+class Index(Expr):
+    """Индексация: obj[index] — элемент контейнера или символа строки."""
+    obj: Expr
+    index: Expr
+
+
+@dataclass
+class VecLit(Expr):
+    """Литерал вектора: [a, b, c]. Пустой [] допустим."""
+    items: List[Expr] = field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# Топ-уровень
+# ---------------------------------------------------------------------------
+@dataclass
+class Param:
+    name: str
+    ty: TypeRef
+
+
+@dataclass
+class Function:
+    name: str
+    params: List[Param] = field(default_factory=list)
+    return_ty: Optional[TypeRef] = None
+    effects: Optional[str] = None        # "Pure" / "IO" / ...
+    requires: List[Expr] = field(default_factory=list)
+    ensures: List[Expr] = field(default_factory=list)
+    body: List[object] = field(default_factory=list)
+    span: tuple = ()                     # (line, col) — для диагностики
+
+
+@dataclass
+class Module:
+    name: str = "main"
+    imports: List[str] = field(default_factory=list)
+    decls: List[object] = field(default_factory=list)

@@ -1,0 +1,208 @@
+# -*- coding: utf-8 -*-
+"""Тест-набор статического чекера (axiomc.typer).
+
+Каждый кейс — исходник + ожидаемый список подстрок сообщений об ошибках
+(пустой список = ошибок быть не должно). Сравнение строгое: число
+ошибок должно совпадать, каждая ожидаемая подстрока — встречаться.
+
+Покрывает исправленные дыры чекера:
+  1. пустой вектор `[]` присваивается к `Vec<T>` (вывод типа элемента);
+  2. гетерогенный векторный литерал `[1, "a"]` ловится;
+  3. тип возврата функции `-> T` проверяется (включая голый `return`);
+  4. смешение числа и строки в `+` запрещено (без неявного приведения);
+  5. индекс-выражение контейнера Str/Vec обязан быть Int.
+  6. `+` с Char: Char + Char отклоняется (двухсимвольная строка),
+     Char + Str законны (Char — односимвольная строка).
+
+Регрессионные кейсы (ранее и так ловились) — на месте, чтобы
+исправление одной дыры не сломало другие.
+"""
+import sys
+sys.path.insert(0, r"C:\Users\user\Desktop\OP")
+
+from axiomc.lexer import tokenize
+from axiomc.parser import parse, ParseError
+from axiomc.typer import check_module
+
+
+CASES = [
+    # --- фикс 1: пустой вектор совместим с любым Vec<T> -------------------
+    ("пустой вектор присваивается к Vec<Int>",
+     'module m\nfunc main() -> Int { let v: Vec<Int> = []\nreturn 0 }',
+     []),
+    # --- фикс 2: гетерогенный литерал ловится ------------------------------
+    ("векторный литерал со смешанными типами",
+     'module m\nfunc main() -> Int { let v: Vec<Int> = [1, "a"]\nreturn 0 }',
+     ["векторный литерал: элемент типа Str не согласуется с типом Int"]),
+    ("однородный векторный литерал проходит",
+     'module m\nfunc main() -> Int { let v: Vec<Int> = [1, 2, 3]\nreturn 0 }',
+     []),
+    # --- фикс 3: проверка типа возврата ------------------------------------
+    ("возврат не того типа",
+     'module m\nfunc bad() -> Int { return "x" }\nfunc main() -> Int { return 0 }',
+     ["return: Str не присваивается к Int"]),
+    ("голый return в функции с -> T",
+     'module m\nfunc bad() -> Int { return }',
+     ["return без значения в функции, объявленной -> Int"]),
+    ("голый return в функции без -> T",
+     'module m\nfunc run() { return }',
+     []),
+    # --- фикс 4: строгий + (число + строка — ошибка) -----------------------
+    ("число + строка",
+     'module m\nfunc main() -> Int { return 1 + "a" }',
+     ["операнд '+' (правый): ожидалось число, получен Str"]),
+    ("строка + число",
+     'module m\nfunc main() -> Int { return "a" + 1 }',
+     ["операнд '+' (левый): ожидалось число, получен Str"]),
+    ("строка + строка — законно",
+     'module m\nfunc main() -> Str { return "a" + "b" }',
+     []),
+    # --- конкатенация с Char (Char — односимвольная строка) -----------------
+    ("Char + Char — ошибка (двухсимвольная строка)",
+     'module m\nfunc main() -> Str\n{\n'
+     '    let a: Char = chr(97)\n'
+     '    let b: Char = chr(98)\n'
+     '    return a + b\n'
+     '}',
+     ["Char + Char даёт двухсимвольную строку"]),
+    ("Str + Char — законно",
+     'module m\nfunc main() -> Str { return "a" + chr(97) }',
+     []),
+    ("Char + Str — законно",
+     'module m\nfunc main() -> Str { return chr(97) + "a" }',
+     []),
+    ("Char + Int — ошибка",
+     'module m\nfunc main() -> Int { return chr(97) + 1 }',
+     ["операнд '+' (левый): ожидалось число, получен Char"]),
+    ("Int + Char — ошибка",
+     'module m\nfunc main() -> Int { return 1 + chr(97) }',
+     ["операнд '+' (правый): ожидалось число, получен Char"]),
+    # --- индекс контейнера обязан быть Int ---------------------------------
+    ("индекс Str не-Int значением",
+     'module m\nfunc main() -> Int\n  effects: Pure\n{\n'
+     '    let s: Str = "ab"\n'
+     '    let c: Char = s["x"]\n'
+     '    return 0\n'
+     '}',
+     ["индекс: ожидался Int, получен Str"]),
+    ("индекс Vec не-Int значением",
+     'module m\nfunc main() -> Int\n  effects: Pure\n{\n'
+     '    let v: Vec<Int> = [1, 2]\n'
+     '    let z: Int = v["x"]\n'
+     '    return 0\n'
+     '}',
+     ["индекс: ожидался Int, получен Str"]),
+    ("индекс Str корректный индексом",
+     'module m\nfunc main() -> Int\n  effects: Pure\n{\n'
+     '    let s: Str = "ab"\n'
+     '    let c: Char = s[0]\n'
+     '    return 0\n'
+     '}',
+     []),
+    # --- ранее работавшие проверки (регрессия) ------------------------------
+    ("неизвестная функция",
+     'module m\nfunc main() -> Int { return foo(1) }',
+     ["вызов неизвестной функции 'foo'"]),
+    ("неверное число аргументов",
+     'module m\nfunc f(a: Int) -> Int { return a }\nfunc main() -> Int { return f(1, 2) }',
+     ["функция 'f': аргументов 1, получено 2"]),
+    ("аргумент не того типа",
+     'module m\nfunc f(a: Int) -> Int { return a }\nfunc main() -> Int { return f("x") }',
+     ["аргумент 'a' функции 'f': Str не соответствует Int"]),
+    ("неизвестное имя",
+     'module m\nfunc main() -> Int { return zzz }',
+     ["неизвестное имя 'zzz'"]),
+    ("присваивание не того типа",
+     'module m\nfunc main() -> Int { var x: Int = 0\nx = "a"\nreturn x }',
+     ["присваивание 'x': Str не присваивается к Int"]),
+    ("привязка let не того типа",
+     'module m\nfunc main() -> Int { let x: Int = "hello"\nreturn 0 }',
+     ["привязка 'x': Str не присваивается к Int"]),
+    ("условие if не-Bool",
+     'module m\nfunc main() -> Int { if 1 { return 0 }\nreturn 1 }',
+     ["условие if: ожидался Bool, получен Int"]),
+    ("условие while не-Bool",
+     'module m\nfunc main() -> Int { while "a" { return 0 }\nreturn 1 }',
+     ["условие while: ожидался Bool, получен Str"]),
+    ("унарный минус не на числе",
+     'module m\nfunc main() -> Str { return -"a" }',
+     ["операнд унарного '-': ожидалось число, получен Str"]),
+    # `!x` в этой минимальной системе типов возвращает тип операнда
+    # (упрощение чекера), поэтому кейс берём как выражение-statement:
+    # единственная ошибка — сам некорректный операнд.
+    ("унарный не на Bool",
+     'module m\nfunc main() -> Int\n  effects: Pure\n{\n'
+     '    !"x"\n'
+     '    return 0\n'
+     '}',
+     ["операнд унарного '!': ожидался Bool, получен Str"]),
+    ("Bool в арифметике",
+     'module m\nfunc main() -> Int { let b: Bool = true\nreturn b + 1 }',
+     ["операнд '+' (левый): ожидалось число, получен Bool"]),
+    ("сравнение разных типов",
+     'module m\nfunc main() -> Bool { return 1 == "a" }',
+     ["сравнение Int и Str"]),
+    # --- позитивные кейсы (ложных срабатываний быть не должно) --------------
+    ("чистая функция вызывает чистую",
+     'module m\nfunc add(a: Int, b: Int) -> Int\n  effects: Pure\n{\n  return a + b\n}\n'
+     'func main() -> Int\n  effects: Pure\n{\n  return add(1, 2)\n}',
+     []),
+    ("IO-функция вызывает чистую (норма)",
+     'module m\nfunc pure_add(a: Int, b: Int) -> Int { return a + b }\n'
+     'func main() -> Int\n  effects: IO { return pure_add(1, 2) }',
+     []),
+]
+
+
+def check(src: str):
+    """Прогон источника через лексер/парсер/чекер; список сообщений."""
+    res = tokenize(src)
+    if res.errors:
+        raise AssertionError("лексер не ожидал ошибок: "
+                             + "; ".join(e.message for e in res.errors))
+    try:
+        module = parse(res.tokens, src)
+    except ParseError as e:
+        raise AssertionError(f"парсер не ожидал ошибок: {e}") from e
+    return [d.message for d in check_module(module)]
+
+
+def matches(actual: list, expected: list) -> bool:
+    """Строгое сопоставление: ровно len(expected) сообщений, каждое
+    ожидаемую подстроку содержит одно из оставшихся сообщений."""
+    if len(actual) != len(expected):
+        return False
+    used = set()
+    for exp in expected:
+        for i, msg in enumerate(actual):
+            if i not in used and exp in msg:
+                used.add(i)
+                break
+        else:
+            return False
+    return True
+
+
+def main() -> int:
+    failures = 0
+    for label, src, expected in CASES:
+        try:
+            actual = check(src)
+        except AssertionError as e:
+            print(f"[ FAIL ] {label}: {e}")
+            failures += 1
+            continue
+        if matches(actual, expected):
+            print(f"[ PASS ] {label}")
+        else:
+            print(f"[ FAIL ] {label}")
+            print(f"    ожидали: {expected}")
+            print(f"    получили: {actual}")
+            failures += 1
+    total = len(CASES)
+    print(f"ИТОГ: {total - failures}/{total} прошло")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

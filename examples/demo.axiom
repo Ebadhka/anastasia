@@ -1,0 +1,36 @@
+module demo
+
+// Сложение двух целых с контрактом.
+func add(a: Int, b: Int) -> Int
+  effects: Pure
+  requires: true
+  ensures: result == a + b
+{
+    return a + b
+}
+
+// Факториал через цикл с инвариантом.
+func fact(n: Int) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: result >= 1
+{
+    var acc: Int = 1
+    var i: Int = 1
+    while i <= n invariant i >= 1 and acc >= 1 {
+        acc = acc * i
+        i = i + 1
+    }
+    return acc
+}
+
+// Точка входа.
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: result > 0
+{
+    let x: Int = add(3, 4)
+    let f: Int = fact(5)
+    return x + f
+}

@@ -1,0 +1,91 @@
+"""Тест Rust-бэкенда: Axiom -> Rust -> rustc -> сравнение вывода с VM."""
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, r"C:\Users\user\Desktop\OP")
+
+from axiomc.lexer import tokenize
+from axiomc.parser import parse, ParseError
+from axiomc.vm import AxiomError, interpret
+from axiomc.rust import transpile
+
+
+def load_source(src: str):
+    res = tokenize(src)
+    if res.errors:
+        raise SystemExit(f"lex errors: {res.errors}")
+    return parse(res.tokens, src)
+
+
+def load_axiom(path: Path):
+    return load_source(path.read_text(encoding="utf-8"))
+
+
+# Строковая конкатенация: demo.axiom только с целыми, поэтому отдельный кейс.
+CONCAT_SRC = """module concat
+
+func greet(a: Str, b: Str) -> Str
+  effects: Pure
+{
+    return a + b + "?"
+}
+
+func main() -> Str
+  effects: Pure
+{
+    let s: Str = greet("hello", " world")
+    return s
+}
+"""
+
+
+def vm_output(module) -> str:
+    try:
+        return str(interpret(module))
+    except AxiomError as e:
+        raise SystemExit(f"VM error: {e}")
+
+
+def rust_output(rust_src: str) -> str:
+    with tempfile.TemporaryDirectory() as tmp:
+        rs = Path(tmp) / "main.rs"
+        exe = Path(tmp) / "main.exe"
+        rs.write_text(rust_src, encoding="utf-8")
+        proc = subprocess.run(
+            ["rustc", "-O", "-o", str(exe), str(rs)],
+            capture_output=True, text=True,
+        )
+        if proc.returncode != 0:
+            print("--- rustc stderr ---")
+            print(proc.stderr)
+            raise SystemExit("rustc compilation failed")
+        proc = subprocess.run([str(exe)], capture_output=True, text=True)
+        if proc.returncode != 0:
+            raise SystemExit(f"rust binary failed: {proc.stderr}")
+        return proc.stdout.strip()
+
+
+def check(name: str, module) -> None:
+    rust_src = transpile(module)
+    print(f"=== {name}: сгенерированный Rust ===")
+    print(rust_src)
+    expected = vm_output(module)
+    actual = rust_output(rust_src)
+    print(f"=== вывод VM:    {expected!r}")
+    print(f"=== вывод Rust:  {actual!r}")
+    if expected != actual:
+        raise SystemExit(f"FAIL ({name}): расхождение вывода VM и Rust")
+    print(f"PASS ({name}): вывод Rust совпадает с VM")
+
+
+def main() -> int:
+    demo = Path(r"C:\Users\user\Desktop\OP\examples\demo.axiom")
+    check("demo", load_axiom(demo))
+    check("concat", load_source(CONCAT_SRC))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

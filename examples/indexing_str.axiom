@@ -1,0 +1,9 @@
+module indexing_str
+
+// Индексация строки возвращает Char (один символ).
+func main() -> Char
+  effects: Pure
+{
+    let s: Str = "axiom"
+    return s[0]
+}

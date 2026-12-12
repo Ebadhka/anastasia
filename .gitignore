@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Артефакты сборки Rust-бэкенда
+*.rs.bk
+tools/demo_out.*
+tools/lexer_out.*
+_tmp_*
+*.pdb
+
+# Системные
+Thumbs.db
+desktop.ini

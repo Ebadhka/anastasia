@@ -1,0 +1,57 @@
+module ranges
+
+// Сумма целых в диапазоне включительно: from..to.
+// Пустой диапазон (start > end) даёт ноль итераций.
+func sum_range(from: Int, to: Int) -> Int
+  effects: Pure
+  requires: true
+  ensures: result >= 0
+{
+    var acc: Int = 0
+    for i in from..to {
+        acc = acc + i
+    }
+    return acc
+}
+
+// Явный пустой диапазон: 5..1 — ни одной итерации.
+func empty_sum() -> Int
+  effects: Pure
+  requires: true
+  ensures: result == 0
+{
+    var acc: Int = 0
+    for i in 5..1 {
+        acc = acc + i
+    }
+    return acc
+}
+
+// Число чётных в диапазоне через while с инвариантом.
+func count_even(from: Int, to: Int) -> Int
+  effects: Pure
+  requires: true
+  ensures: result >= 0
+{
+    var i: Int = from
+    var count: Int = 0
+    while i <= to invariant i >= from {
+        if i % 2 == 0 {
+            count = count + 1
+        }
+        i = i + 1
+    }
+    return count
+}
+
+// Точка входа.
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: result > 0
+{
+    let s: Int = sum_range(1, 10)   // 1+2+...+10 = 55
+    let e: Int = empty_sum()        // 0
+    let c: Int = count_even(1, 10)  // 2,4,6,8,10 -> 5
+    return s + e + c                // 60
+}

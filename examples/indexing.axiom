@@ -1,0 +1,13 @@
+module indexing
+
+// Индексация Vec по литерному индексу (совместимо с Rust-бэкендом).
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: result > 0
+{
+    let xs: Vec<Int> = [10, 20, 30]
+    let a: Int = xs[0]
+    let b: Int = xs[2]
+    return a + b
+}

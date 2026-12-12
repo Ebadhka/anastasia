@@ -1,0 +1,16 @@
+module broken
+
+func add(a: Int, b: Int) -> Int
+  effects: Pure
+{
+    return a + b
+}
+
+func bad_main() -> Int
+  effects: Pure
+{
+    let x: Int = "hello"        // Str не присваивается к Int
+    let y: Bool = 1 < 2
+    let z: Int = y + x          // Bool + Int — некорректно
+    return z + add(1, "two")    // аргумент не того типа
+}

@@ -1,0 +1,565 @@
+"""VM — интерпретатор ядра языка Axiom.
+
+Выполняет AST, построенный парсером. Реализует:
+  • значения: Int, Bool, Char, Decimal, Str, Vec, Option, Result, записи;
+  • привязки let/var и присваивание;
+  • управление: if/else, for-in, while+invariant, match, return;
+  • вызовы функций (рекурсия через таблицу глобальных функций) и методов;
+  • базовую проверку контрактов: requires при входе, ensures при выходе,
+    инварианты циклов при каждой проверке условия;
+  • арифметику Int в 64-битном диапазоне (переполнение — ошибка,
+    деление — с отбрасыванием к нулю, семантика совпадает с Rust-бэкендом).
+
+VM намеренно самодостаточна: это «эталон» семантики, к которому позже
+сверится кодогенератор в Rust.
+"""
+from __future__ import annotations
+
+import decimal
+from typing import Any, Dict, List, Optional
+
+from .ast import (
+    Module, Function, Param, Let, Assign, Return, If, For, While,
+    ExprStmt, BinOp, UnaryOp, Range, Literal, Name, Call, FieldAccess,
+    MatchExpr, Paren, Index, VecLit,
+)
+
+decimal.getcontext().prec = 50
+
+
+class AxiomError(Exception):
+    """Ошибка времени выполнения (или проверки контракта)."""
+
+
+# ---------------------------------------------------------------------------
+# Базовые встроенные функции (символьный уровень)
+# ---------------------------------------------------------------------------
+def _builtin_ord(ch) -> int:
+    """ord: Char -> Int (код точки Unicode).
+
+    Принимает и Char, и Str: на уровне рантайма это один и тот же
+    Python-str, а семантика — «ровно один символ» (проверяется по длине).
+    """
+    if not isinstance(ch, str) or len(ch) != 1:
+        raise AxiomError("ord: ожидается один символ (Char/Str)")
+    return ord(ch)
+
+
+def _builtin_chr(code) -> str:
+    """chr: Int -> Char (символ по коду; диапазон Unicode)."""
+    if isinstance(code, bool) or not isinstance(code, int):
+        raise AxiomError("chr: ожидается Int")
+    if code < 0 or code > 0x10FFFF:
+        raise AxiomError("chr: код вне диапазона Unicode (0..0x10FFFF)")
+    return chr(code)
+
+
+def _builtin_char_at(s, i) -> str:
+    """char_at: (Str, Int) -> Str (символ по индексу).
+
+    За пределами строки возвращает "\\x00" (NUL) — контракт, на который
+    опирается examples/lexer.axiom (проверки границ без break/continue).
+    """
+    if not isinstance(s, str):
+        raise AxiomError("char_at: первый аргумент должен быть Str")
+    if isinstance(i, bool) or not isinstance(i, int):
+        raise AxiomError("char_at: второй аргумент должен быть Int")
+    if 0 <= i < len(s):
+        return s[i]
+    return "\x00"
+
+
+BUILTINS = {
+    "ord": _builtin_ord,
+    "chr": _builtin_chr,
+    "char_at": _builtin_char_at,
+}
+
+
+# ---------------------------------------------------------------------------
+# Значения
+# ---------------------------------------------------------------------------
+class Rec:
+    """Экземпляр доменного типа (запись с полями и инвариантом)."""
+
+    def __init__(self, type_name: str, fields: Dict[str, Any]):
+        self.type_name = type_name
+        self.fields = fields
+
+    def __repr__(self) -> str:
+        inner = ", ".join(f"{k}={v!r}" for k, v in self.fields.items())
+        return f"{self.type_name}({inner})"
+
+
+class Opt:
+    """Значение Option<T>: Some(inner) или None."""
+
+    def __init__(self, inner: Any):
+        self.inner = inner
+
+    def __repr__(self) -> str:
+        return f"Some({self.inner!r})"
+
+
+class Res:
+    """Значение Result<T,E>: Ok(value) или Err(error)."""
+
+    def __init__(self, kind: str, val: Any):
+        self.kind = kind  # "Ok" | "Err"
+        self.val = val
+
+    def __repr__(self) -> str:
+        return f"{self.kind}({self.val!r})"
+
+
+def as_int(x: Any) -> int:
+    if isinstance(x, bool) or not isinstance(x, int):
+        raise AxiomError(f"ожидался Int, получено {type(x).__name__}")
+    return x
+
+
+def is_num(x: Any) -> bool:
+    return isinstance(x, (int, decimal.Decimal)) and not isinstance(x, bool)
+
+
+# ---------------------------------------------------------------------------
+# Целочисленная арифметика (семантика Rust: backend-эталон)
+# ---------------------------------------------------------------------------
+I64_MIN = -(2 ** 63)
+I64_MAX = 2 ** 63 - 1
+
+
+def check_i64(x: int) -> int:
+    """Результат обязан укладываться в 64-битный знаковый диапазон."""
+    if x < I64_MIN or x > I64_MAX:
+        raise AxiomError("переполнение Int (выход за диапазон 64-бит)")
+    return x
+
+
+def trunc_div(a: int, b: int) -> int:
+    """Целочисленное деление с отбрасыванием к нулю (как в Rust)."""
+    if b == 0:
+        raise AxiomError("деление на ноль")
+    q = abs(a) // abs(b)
+    return q if (a < 0) == (b < 0) else -q
+
+
+def num_op(op: str, a: Any, b: Any) -> Any:
+    """Числовая операция: Int -> 64-бит с проверкой переполнения;
+    Decimal -> десятичная арифметика. Семантика совпадает с Rust-бэкендом."""
+    if isinstance(a, int) and isinstance(b, int):
+        if op == "+":
+            return check_i64(a + b)
+        if op == "-":
+            return check_i64(a - b)
+        if op == "*":
+            return check_i64(a * b)
+        if op == "/":
+            return trunc_div(a, b)
+        # остаток со знаком делимого (как в Rust)
+        return a - b * trunc_div(a, b)
+    if op == "+":
+        return a + b
+    if op == "-":
+        return a - b
+    if op == "*":
+        return a * b
+    if op == "/":
+        if b == 0:
+            raise AxiomError("деление на ноль")
+        return a / b
+    if op == "%":
+        if b == 0:
+            raise AxiomError("деление на ноль")
+        return a % b
+    raise AxiomError(f"неизвестная операция: {op}")
+
+
+# ---------------------------------------------------------------------------
+# Окружение (цепочка областей видимости)
+# ---------------------------------------------------------------------------
+class Env:
+    __slots__ = ("vars", "parent")
+
+    def __init__(self, parent: Optional["Env"] = None):
+        self.vars: Dict[str, Any] = {}
+        self.parent = parent
+
+    def get(self, name: str) -> Any:
+        if name in self.vars:
+            return self.vars[name]
+        if self.parent is not None:
+            return self.parent.get(name)
+        raise AxiomError(f"неизвестное имя: {name}")
+
+    def has(self, name: str) -> bool:
+        try:
+            self.get(name)
+            return True
+        except AxiomError:
+            return False
+
+    def set(self, name: str, value: Any) -> None:
+        # присваивание существующей привязки идёт в ту область, где она есть
+        if name in self.vars:
+            self.vars[name] = value
+            return
+        if self.parent is not None and self.parent.has(name):
+            self.parent.set(name, value)
+            return
+        self.vars[name] = value
+
+    def define(self, name: str, value: Any) -> None:
+        self.vars[name] = value
+
+
+class ReturnSignal(Exception):
+    def __init__(self, value: Any):
+        super().__init__()
+        self.value = value
+
+
+class BreakSignal(Exception):
+    pass
+
+
+class ContinueSignal(Exception):
+    pass
+
+
+# ---------------------------------------------------------------------------
+# VM
+# ---------------------------------------------------------------------------
+class VM:
+    def __init__(self, check_contracts: bool = True):
+        self.check_contracts = check_contracts
+        self.functions: Dict[str, Function] = {}
+        self.globals: Env = Env()
+        # встроенные функции видны из любой области (цепочка Env)
+        for name, fn in BUILTINS.items():
+            self.globals.define(name, fn)
+
+    # ------------------------------------------------------------------ запуск
+    def run_module(self, module: Module, entry: str = "main") -> Any:
+        for decl in module.decls:
+            if isinstance(decl, Function):
+                self.functions[decl.name] = decl
+        # функция с именем entry как точка входа (если задана)
+        if entry in self.functions:
+            return self.call_function(self.functions[entry], [])
+        # иначе — первое объявление top-level без параметров
+        for decl in module.decls:
+            if isinstance(decl, Function) and not decl.params:
+                return self.call_function(decl, [])
+        raise AxiomError(f"нет функции-входа '{entry}'")
+
+    # --------------------------------------------------------------- функции
+    def call_function(self, fn: Function, args: List[Any]) -> Any:
+        if len(args) != len(fn.params):
+            raise AxiomError(
+                f"функция {fn.name}: ожидает {len(fn.params)} аргументов, "
+                f"получено {len(args)}"
+            )
+        # проверка предусловий
+        env = Env(self.globals)
+        for p, a in zip(fn.params, args):
+            env.define(p.name, a)
+        if self.check_contracts:
+            for req in fn.requires:
+                if not self.eval_expr(req, env):
+                    raise AxiomError(f"нарушено предусловие функции {fn.name}")
+        result = None
+        try:
+            for stmt in fn.body:
+                self.exec_stmt(stmt, env)
+        except ReturnSignal as r:
+            result = r.value
+        # проверка постусловий
+        if self.check_contracts:
+            env_after = Env(self.globals)
+            env_after.define("result", result)
+            for p, a in zip(fn.params, args):
+                env_after.define(p.name, a)
+            for ens in fn.ensures:
+                if not self.eval_expr(ens, env_after):
+                    raise AxiomError(f"нарушено постусловие функции {fn.name}")
+        return result
+
+    def _check_loop_invariant(self, stmt: "While", env: Env) -> None:
+        """Проверяет инвариант цикла перед каждой проверкой условия.
+
+        Инвариант обязан быть истинным при входе в цикл, после каждой
+        итерации тела и на выходе из цикла (в том числе через break).
+        """
+        if stmt.invariant is not None and self.check_contracts:
+            if not self.eval_expr(stmt.invariant, env):
+                raise AxiomError("нарушено инвариант цикла")
+
+    # ------------------------------------------------------------- statements
+    def exec_stmt(self, stmt: Any, env: Env) -> None:
+        if isinstance(stmt, Let):
+            value = self.eval_expr(stmt.value, env)
+            env.define(stmt.name, value)
+            return
+        if isinstance(stmt, Assign):
+            value = self.eval_expr(stmt.value, env)
+            env.set(stmt.name, value)
+            return
+        if isinstance(stmt, Return):
+            value = None if stmt.value is None else self.eval_expr(stmt.value, env)
+            raise ReturnSignal(value)
+        if isinstance(stmt, If):
+            if self.eval_expr(stmt.cond, env):
+                for s in stmt.then_branch:
+                    self.exec_stmt(s, env)
+            else:
+                for s in stmt.else_branch:
+                    self.exec_stmt(s, env)
+            return
+        if isinstance(stmt, For):
+            iterable = self.eval_expr(stmt.iterable, env)
+            for item in iterable:
+                env.define(stmt.var, item)
+                try:
+                    for s in stmt.body:
+                        self.exec_stmt(s, env)
+                except BreakSignal:
+                    break
+                except ContinueSignal:
+                    continue
+            return
+        if isinstance(stmt, While):
+            while True:
+                self._check_loop_invariant(stmt, env)
+                if not self.eval_expr(stmt.cond, env):
+                    break
+                try:
+                    for s in stmt.body:
+                        self.exec_stmt(s, env)
+                except BreakSignal:
+                    break
+                except ContinueSignal:
+                    continue
+            return
+        if isinstance(stmt, ExprStmt):
+            self.eval_expr(stmt.expr, env)
+            return
+        raise AxiomError(f"неизвестный statement: {type(stmt).__name__}")
+
+    # ------------------------------------------------------------- expressions
+    def eval_expr(self, expr: Any, env: Env) -> Any:
+        if isinstance(expr, Paren):
+            return self.eval_expr(expr.inner, env)
+        if isinstance(expr, Literal):
+            return expr.value
+        if isinstance(expr, VecLit):
+            return [self.eval_expr(it, env) for it in expr.items]
+        if isinstance(expr, Name):
+            if env.has(expr.name):
+                return env.get(expr.name)
+            raise AxiomError(f"неизвестное имя: {expr.name}")
+        if isinstance(expr, BinOp):
+            return self.eval_binop(expr, env)
+        if isinstance(expr, UnaryOp):
+            return self.eval_unary(expr, env)
+        if isinstance(expr, Range):
+            return self.eval_range(expr, env)
+        if isinstance(expr, Call):
+            return self.eval_call(expr, env)
+        if isinstance(expr, FieldAccess):
+            return self.eval_field(expr, env)
+        if isinstance(expr, Index):
+            return self.eval_index(expr, env)
+        if isinstance(expr, MatchExpr):
+            return self.eval_match(expr, env)
+        raise AxiomError(f"неизвестное выражение: {type(expr).__name__}")
+
+    def eval_index(self, expr: Index, env: Env) -> Any:
+        """Индексация: obj[index].
+
+        Строка -> Char (односимвольная строка); Vec -> элемент.
+        Отрицательные индексы и выход за границы — ошибка времени
+        выполнения (семантика как у Rust: без молчаливого wrap-around).
+        """
+        obj = self.eval_expr(expr.obj, env)
+        idx = self.eval_expr(expr.index, env)
+        if isinstance(idx, bool) or not isinstance(idx, int):
+            raise AxiomError(f"индекс должен быть Int, получено {type(idx).__name__}")
+        if isinstance(obj, str):
+            if idx < 0 or idx >= len(obj):
+                raise AxiomError(f"индекс за пределами строки: {idx}")
+            return obj[idx]
+        if isinstance(obj, list):
+            if idx < 0 or idx >= len(obj):
+                raise AxiomError(f"индекс за пределами вектора: {idx}")
+            return obj[idx]
+        raise AxiomError(f"индексация не поддерживается для {type(obj).__name__}")
+
+    def eval_binop(self, expr: BinOp, env: Env) -> Any:
+        op = expr.op
+        left = self.eval_expr(expr.left, env)
+        right = self.eval_expr(expr.right, env)
+        # логические операции над булевыми
+        if op == "and" or op == "&&":
+            return bool(left) and bool(right)
+        if op == "or" or op == "||":
+            return bool(left) or bool(right)
+        # сравнения
+        if op == "==":
+            return left == right
+        if op == "!=":
+            return left != right
+        if op in ("<", "<=", ">", ">="):
+            if not is_num(left) or not is_num(right):
+                raise AxiomError(f"сравнение не для чисел: {left!r} {op} {right!r}")
+            if op == "<":
+                return left < right
+            if op == "<=":
+                return left <= right
+            if op == ">":
+                return left > right
+            return left >= right
+        # арифметика: int -> 64-бит с проверкой переполнения, Decimal -> decimal
+        if op == "+":
+            # Смешивать числа и строки нельзя — неявного приведения нет
+            # (спецификация: "1" не Int; Rust-бэкенд не выразит i64 + &str).
+            if is_num(left) and is_num(right):
+                return num_op(op, left, right)
+            if isinstance(left, str) and isinstance(right, str):
+                return left + right
+            raise AxiomError(f"нельзя сложить: {left!r} + {right!r}")
+        if op in ("-", "*", "/", "%"):
+            if not is_num(left) or not is_num(right):
+                raise AxiomError(f"операция не для чисел: {left!r} {op} {right!r}")
+            return num_op(op, left, right)
+        raise AxiomError(f"неизвестная операция: {op}")
+
+    def eval_unary(self, expr: UnaryOp, env: Env) -> Any:
+        val = self.eval_expr(expr.operand, env)
+        if expr.op == "-":
+            if isinstance(val, int):
+                return check_i64(-val)
+            return -val
+        if expr.op == "!":
+            return not val
+        raise AxiomError(f"неизвестная унарная операция: {expr.op}")
+
+    def eval_range(self, expr, env: Env) -> Any:
+        """Целочисленный диапазон start..end — включительный с двух сторон."""
+        start = self.eval_expr(expr.start, env)
+        end = self.eval_expr(expr.end, env)
+        if isinstance(start, bool) or not isinstance(start, int):
+            raise AxiomError(f"начало диапазона должно быть Int, получено {type(start).__name__}")
+        if isinstance(end, bool) or not isinstance(end, int):
+            raise AxiomError(f"конец диапазона должно быть Int, получено {type(end).__name__}")
+        # Включительный диапазон: end + 1. Пустой (start > end) — ноль итераций.
+        return range(start, end + 1)
+
+    def eval_call(self, expr: Call, env: Env) -> Any:
+        callee = expr.callee
+        args = [self.eval_expr(a, env) for a in expr.args]
+        # метод: obj.method(args)
+        if isinstance(callee, FieldAccess):
+            base = self.eval_expr(callee.obj, env)
+            method = callee.field
+            return self.dispatch_method(base, method, args)
+        # обычная функция
+        if isinstance(callee, Name):
+            if callee.name in self.functions:
+                return self.call_function(self.functions[callee.name], args)
+            if env.has(callee.name):
+                fn = env.get(callee.name)
+                if callable(fn):
+                    return fn(*args)
+            raise AxiomError(f"неизвестная функция: {callee.name}")
+        raise AxiomError("неподдерживаемый вызов")
+
+    def dispatch_method(self, base: Any, method: str, args: List[Any]) -> Any:
+        # встроенные методы контейнеров/примитивов
+        if method == "len":
+            if isinstance(base, (list, str, dict)):
+                return len(base)
+            raise AxiomError(f"len не для {type(base).__name__}")
+        if method == "push":
+            if isinstance(base, list):
+                base.append(args[0])
+                return base
+            raise AxiomError("push не для списка")
+        if method == "pop":
+            if isinstance(base, list):
+                return base.pop()
+            raise AxiomError("pop не для списка")
+        if method == "get":
+            if isinstance(base, dict):
+                return base.get(args[0])
+            raise AxiomError("get не для записи")
+        if method == "to_str":
+            # Int -> текстовое представление (bool исключён: это отдельный тип)
+            if isinstance(base, int) and not isinstance(base, bool):
+                return str(base)
+            raise AxiomError(f"to_str не для {type(base).__name__}")
+        raise AxiomError(f"неизвестный метод: {method}")
+
+    def eval_field(self, expr: FieldAccess, env: Env) -> Any:
+        obj = self.eval_expr(expr.obj, env)
+        if isinstance(obj, Rec):
+            if expr.field in obj.fields:
+                return obj.fields[expr.field]
+            raise AxiomError(f"поле не найдено: {expr.field} у {obj.type_name}")
+        if isinstance(obj, dict):
+            return obj.get(expr.field)
+        raise AxiomError(f"доступ к полю у {type(obj).__name__}")
+
+    def eval_match(self, expr: MatchExpr, env: Env) -> Any:
+        subject = self.eval_expr(expr.subject, env)
+        for pattern, body in expr.arms:
+            if self.match_pattern(pattern, subject):
+                # связываем имена шаблона в отдельной области
+                sub_env = Env(env)
+                self.bind_pattern(pattern, subject, sub_env)
+                return self.eval_expr(body, sub_env)
+        raise AxiomError("match: ни один паттерн не подошёл")
+
+    def match_pattern(self, pattern: Any, value: Any) -> bool:
+        from .ast import PatternName, PatternCall
+        # литеральный паттерн
+        if pattern.literal is not None:
+            return value == pattern.literal
+        # шаблон-имя: связывает и принимает
+        if isinstance(pattern, PatternName):
+            return True
+        if isinstance(pattern, PatternCall):
+            if isinstance(value, Res):
+                return value.kind == pattern.name
+            if isinstance(value, Opt):
+                return pattern.name == "Some"
+            if isinstance(value, Rec):
+                return value.type_name == pattern.name
+            return False
+        return False
+
+    def bind_pattern(self, pattern: Any, value: Any, env: Env) -> None:
+        """Связывает имена из шаблона со значениями в окружении."""
+        from .ast import PatternName, PatternCall
+        if isinstance(pattern, PatternName):
+            env.define(pattern.name, value)
+        elif isinstance(pattern, PatternCall):
+            if isinstance(value, Res) and value.kind == pattern.name:
+                if len(pattern.subs) == 1:
+                    self.bind_pattern(pattern.subs[0], value.val, env)
+            elif isinstance(value, Opt) and pattern.name == "Some":
+                if len(pattern.subs) == 1:
+                    self.bind_pattern(pattern.subs[0], value.inner, env)
+            elif isinstance(value, Rec) and value.type_name == pattern.name:
+                for i, sub in enumerate(pattern.subs):
+                    if isinstance(sub, PatternName) and i < len(value.fields):
+                        key = list(value.fields)[i]
+                        env.define(sub.name, value.fields[key])
+
+
+# ---------------------------------------------------------------------------
+# Точка входа
+# ---------------------------------------------------------------------------
+def interpret(module: Module, entry: str = "main", check_contracts: bool = True) -> Any:
+    vm = VM(check_contracts=check_contracts)
+    return vm.run_module(module, entry)

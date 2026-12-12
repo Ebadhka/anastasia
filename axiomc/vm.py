@@ -589,10 +589,10 @@ class VM:
             if name == "_":
                 return True
             if isinstance(value, Opt):
-                # None — это Opt(None); голое Some совпадает с любым Some
-                if name == "None":
-                    return value.inner is None
-                return name == "Some"
+                # None хранится как Opt(None): вариант определяется тем,
+                # is None ли inner. Some(None) неотличим от None — принятое
+                # ограничение представления, как у Option<T> в рантайме.
+                return (value.inner is None) == (name == "None")
             if isinstance(value, Res):
                 return value.kind == name
             if isinstance(value, EnumVal):
@@ -604,7 +604,9 @@ class VM:
             if isinstance(value, Res):
                 return value.kind == pattern.name
             if isinstance(value, Opt):
-                return pattern.name == "Some"
+                # Тот же критерий варианта, что и для PatternName:
+                # Some(x) не должен совпадать с значением-None.
+                return (value.inner is None) == (pattern.name == "None")
             if isinstance(value, Rec):
                 return value.type_name == pattern.name
             if isinstance(value, EnumVal):

@@ -10,8 +10,8 @@
 fn main() {
     assert!(true);  // requires
     let xs: Vec<i64> = vec![10, 20, 30];
-    let a: i64 = (xs)[0];
-    let b: i64 = (xs)[2];
+    let a: i64 = (xs)[(0) as usize];
+    let b: i64 = (xs)[(2) as usize];
     let __result: i64 = (a + b);
     debug_assert!((__result > 0));  // ensures
     println!("{}", __result);

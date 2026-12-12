@@ -522,8 +522,10 @@ class RustEmitter:
                     f"({obj_src}).chars().nth("
                     f"({self.expr(node.index)}) as usize).unwrap()"
                 )
-            # Rust-индексация: у Vec<T> это T по индексу usize.
-            return f"({obj_src})[{self.expr(node.index)}]"
+            # Rust-индексация: у Vec<T> это T по индексу usize. Индекс
+            # Axiom — Int; отрицательный/выход за границы даёт panic при
+            # проверке границ (как ошибка времени выполнения в VM).
+            return f"({obj_src})[({self.expr(node.index)}) as usize]"
         if isinstance(node, VecLit):
             items = ", ".join(self.expr(it) for it in node.items)
             return f"vec![{items}]"

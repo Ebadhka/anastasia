@@ -117,8 +117,58 @@ func main() -> Int
 }
 """
 
+RESULT_SRC = """module results
+
+enum Res { Ok(Int) Err(Str) }
+
+func pick(n: Int) -> Res
+{
+    return match n {
+        1 => Ok(10)
+        _ => Err("no")
+    }
+}
+
+func main() -> Int
+{
+    let r: Res = pick(1)
+    return match r {
+        Ok(v) => v
+        Err(_) => -1
+    }
+}
+"""
+
+OPTION_SRC = """module options
+
+func find_first(xs: Vec<Int>) -> Option<Int>
+{
+    let n: Int = xs.len()
+    var i: Int = 0
+    while i < n {
+        if xs[i] > 0 {
+            return Some(xs[i])
+        }
+        i = i + 1
+    }
+    return None
+}
+
+func main() -> Int
+{
+    let xs: Vec<Int> = [-1, 7, 9]
+    let found: Option<Int> = find_first(xs)
+    return match found {
+        Some(v) => v
+        None => 0
+    }
+}
+"""
+
 if __name__ == "__main__":
     check("enum_match", ENUM_SRC)
     check("struct_fields", STRUCT_SRC)
     check("enum_payload", PAYLOAD_SRC)
+    check("result_match", RESULT_SRC)
+    check("option_match", OPTION_SRC)
     print("ALL OK")

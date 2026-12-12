@@ -106,6 +106,7 @@ class Diagnostic:
     line: int
     col: int
     message: str
+    warning: bool = False
 
     def format(self) -> str:
         return f"{self.line}:{self.col}: {self.message}"
@@ -126,6 +127,10 @@ class Typer:
         self.diagnostics: List[Diagnostic] = []
         # Имя функции → её объявление (для проверки вызовов).
         self.functions: dict = {}
+        # Имена объявленных привязок текущей функции и использованных имён
+        # (для предупреждения о неиспользуемых привязках).
+        self._bound: list = []
+        self._used: set = set()
         # Имя функции → нормализованное множество эффектов.
         self.effects: dict = {}
         # Множество эффектов текущей проверяемой функции (None — вне функции).
@@ -191,6 +196,10 @@ class Typer:
     def _check_function(self, fn: Function) -> None:
         env: Dict[str, TypeRef] = {p.name: p.ty for p in fn.params}
         self.current_return_ty = fn.return_ty
+        # Неиспользуемые параметры не предупреждаем (часто легитимны);
+        # предупреждаем только о неиспользуемых let-привязках.
+        self._bound = []
+        self._used = set()
         # Предикаты require/ensure проверяем как выражения: в окружении
         # параметры + `result` (тип неизвестен).
         pred_env = dict(env, result=None)
@@ -198,6 +207,10 @@ class Typer:
             self._check_expr(pred, pred_env)
         for stmt in fn.body:
             self._check_stmt(stmt, env)
+        # Неиспользуемые привязки — предупреждение (см. docs/05).
+        for name, span in self._bound:
+            if name not in self._used:
+                self._warn(span, f"привязка '{name}' не используется")
 
     # -- statements ----------------------------------------------------------
 
@@ -208,6 +221,7 @@ class Typer:
                 self._error(stmt.span,
                             f"привязка '{stmt.name}': "
                             f"{fmt_type(val_t)} не присваивается к {stmt.ty}")
+            self._bound.append((stmt.name, stmt.span))
             env[stmt.name] = stmt.ty
         elif isinstance(stmt, Assign):
             val_t = self._check_expr(stmt.value, env)
@@ -294,6 +308,7 @@ class Typer:
                     )
             return TypeRef("Vec", [elem]) if elem is not None else TypeRef("Vec")
         if isinstance(expr, Name):
+            self._used.add(expr.name)
             if expr.name in env:
                 return env[expr.name]
             # Встроенный None — значение Option без полезной нагрузки.
@@ -640,6 +655,10 @@ class Typer:
     def _error(self, span, message: str) -> None:
         line, col = span if span else (0, 0)
         self.diagnostics.append(Diagnostic(line, col, message))
+
+    def _warn(self, span, message: str) -> None:
+        line, col = span if span else (0, 0)
+        self.diagnostics.append(Diagnostic(line, col, message, warning=True))
 
     def _numeric_result(self, lt, rt) -> TypeRef:
         if lt is not None and lt.name == "Decimal":

@@ -55,10 +55,15 @@ def cmd_check(args: argparse.Namespace) -> int:
         print(f"parse error {e.line}:{e.col}: {e}", file=sys.stderr)
         return 1
     diags = check_module(module)
-    if not diags:
-        print("check ok")
+    errors = [d for d in diags if not d.warning]
+    warnings = [d for d in diags if d.warning]
+    for d in warnings:
+        print(f"warning {d.format()}", file=sys.stderr)
+    if not errors:
+        print("check ok" if not warnings else
+              "check ok (with warnings)")
         return 0
-    for d in diags:
+    for d in errors:
         print(f"type error {d.format()}", file=sys.stderr)
     return 1
 

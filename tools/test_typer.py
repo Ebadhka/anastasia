@@ -188,7 +188,8 @@ def check(src: str):
         module = parse(res.tokens, src)
     except ParseError as e:
         raise AssertionError(f"парсер не ожидал ошибок: {e}") from e
-    return [d.message for d in check_module(module)]
+    # Предупреждения (неиспользуемые привязки и т.п.) не считаются ошибками.
+    return [d.message for d in check_module(module) if not d.warning]
 
 
 def matches(actual: list, expected: list) -> bool:

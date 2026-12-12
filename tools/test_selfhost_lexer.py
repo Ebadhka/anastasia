@@ -32,7 +32,7 @@ def build_vm() -> VM:
             "самодостаточный лексер не парсится: "
             + "; ".join(e.message for e in res.errors))
     module = parse(res.tokens, src)
-    diags = check_module(module)
+    diags = [d for d in check_module(module) if not d.warning]
     if diags:
         raise AssertionError(
             "самодостаточный лексер не проходит чекер: "

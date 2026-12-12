@@ -2,9 +2,11 @@
 
 Однопроходная проверка AST, построенной парсером:
   • типы выражений;
-  • совместимость объявлений let/var и присваиваний;
+  • совместимость объявлений let/var и присваиваний, мутабельность привязок
+    (`let` и переменная цикла неизменяемы, `var` и параметры — изменяемы);
   • типы возврата функций;
   • аргументы и арность вызовов функций;
+  • `old(<expr>)` — только в ensures, типизируется в окружении без `result`;
   • система эффектов: множества эффектов композитны; множество эффектов
     вызываемой функции должно входить в множество эффектов окружающей
     функции (Pure — нейтральный элемент, разрешён всегда).
@@ -21,7 +23,7 @@ from .ast import (
     Module, Function, Let, Assign, Return, If, For, While,
     ExprStmt, BinOp, UnaryOp, Range, Literal, Name, Call, FieldAccess,
     MatchExpr, Paren, TypeRef, PatternName, PatternCall, Index, VecLit,
-    EnumDecl, StructDecl, StructLit,
+    EnumDecl, StructDecl, StructLit, Old,
 )
 
 # ---------------------------------------------------------------------------
@@ -142,6 +144,12 @@ class Typer:
         # Имя варианта -> (имя перечисления, Variant). Для юнит-вариантов
         # и конструкторов; Some/None/Ok/Err обрабатываются отдельно.
         self.variants: dict = {}
+        # Имя привязки -> можно ли ей присваивать: `var` и параметры —
+        # можно, `let` и переменная цикла — нельзя (docs/02 §10).
+        self._mut: Dict[str, bool] = {}
+        # Контекст проверки предикатов: `old(...)` допустим только в ensures.
+        self._in_ensures = False
+        self._in_old = False
 
     # -- внешний интерфейс --------------------------------------------------
 
@@ -222,15 +230,28 @@ class Typer:
     def _check_function(self, fn: Function) -> None:
         env: Dict[str, TypeRef] = {p.name: p.ty for p in fn.params}
         self.current_return_ty = fn.return_ty
+        # Параметры мутабельны: на этом держатся канонические циклы
+        # (examples/lexer.axiom), docs этого не запрещают.
+        self._mut = {p.name: True for p in fn.params}
+        self._in_ensures = False
+        self._in_old = False
         # Неиспользуемые параметры не предупреждаем (часто легитимны);
         # предупреждаем только о неиспользуемых let-привязках.
         self._bound = []
         self._used = set()
         # Предикаты require/ensure проверяем как выражения: в окружении
-        # параметры + `result` (тип неизвестен).
+        # параметры + `result` (тип неизвестен). `old(...)` допустим только
+        # в ensures — там же проверяем его в окружении без `result`
+        # (до входа в функцию результата ещё нет).
         pred_env = dict(env, result=None)
-        for pred in list(fn.requires) + list(fn.ensures):
+        for pred in fn.requires:
             self._check_expr(pred, pred_env)
+        self._in_ensures = True
+        try:
+            for pred in fn.ensures:
+                self._check_expr(pred, pred_env)
+        finally:
+            self._in_ensures = False
         for stmt in fn.body:
             self._check_stmt(stmt, env)
         # Неиспользуемые привязки — предупреждение (см. docs/05).
@@ -249,11 +270,18 @@ class Typer:
                             f"{fmt_type(val_t)} не присваивается к {stmt.ty}")
             self._bound.append((stmt.name, stmt.span))
             env[stmt.name] = stmt.ty
+            # `let` — неизменяемая привязка, `var` — изменяемая (docs/02 §10).
+            self._mut[stmt.name] = stmt.mutable
         elif isinstance(stmt, Assign):
             val_t = self._check_expr(stmt.value, env)
             if stmt.name not in env:
                 self._error(stmt.span,
                             f"присваивание неизвестному имени '{stmt.name}'")
+            elif not self._mut.get(stmt.name, True):
+                self._error(
+                    stmt.span,
+                    f"присваивание неизменяемой привязке '{stmt.name}' "
+                    f"(изменяемая привязка объявляется через var)")
             elif not type_eq(val_t, env[stmt.name]):
                 self._error(stmt.span,
                             f"присваивание '{stmt.name}': "
@@ -292,8 +320,17 @@ class Typer:
                     and it.name == "Vec" and it.args:
                 var_ty = it.args[0]
             body_env[stmt.var] = var_ty
-            for s in stmt.body:
-                self._check_stmt(s, body_env)
+            # Переменная цикла — неизменяемая привязка (в Rust `for x in`
+            # тоже immutable): присваивание ей требует явного `var`-аккумулятора.
+            # Тело for имеет собственную область (body_env), поэтому
+            # объявления внутри не должны менять мутабельность внешних имён.
+            saved_mut = dict(self._mut)
+            self._mut[stmt.var] = False
+            try:
+                for s in stmt.body:
+                    self._check_stmt(s, body_env)
+            finally:
+                self._mut = saved_mut
         elif isinstance(stmt, While):
             self._check_bool(self._check_expr(stmt.cond, env),
                              stmt.span, "условие while")
@@ -333,6 +370,19 @@ class Typer:
                         f"не согласуется с типом {fmt_type(elem)}",
                     )
             return TypeRef("Vec", [elem]) if elem is not None else TypeRef("Vec")
+        if isinstance(expr, Old):
+            # Спецформа контрактов: только в ensures, не вложенная.
+            if not self._in_ensures:
+                self._error(expr.span, "old(...) допустим только в ensures")
+            if self._in_old:
+                self._error(expr.span, "old(...) не может быть вложенным")
+            # Внутри old(...) нет `result`: до входа в функцию его ещё нет.
+            old_env = {k: v for k, v in env.items() if k != "result"}
+            self._in_old = True
+            try:
+                return self._check_expr(expr.inner, old_env)
+            finally:
+                self._in_old = False
         if isinstance(expr, Name):
             self._used.add(expr.name)
             if expr.name in env:

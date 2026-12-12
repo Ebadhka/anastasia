@@ -40,6 +40,38 @@ func main() -> Str
 }
 """
 
+# Мутируемые параметры + old(...): VM и Rust обязаны видеть в ensures
+# текущие значения параметров, а old(...) — значения на входе.
+OLD_MUT_SRC = """module old_mut
+
+func inc(x: Int) -> Int
+  effects: Pure
+  requires: true
+  ensures: x == old(x) + 1 and result == x
+{
+    x = x + 1
+    return x
+}
+
+func exclaim(s: Str) -> Str
+  effects: Pure
+  requires: true
+  ensures: result == old(s) + "!" and result == s
+{
+    s = s + "!"
+    return s
+}
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    let t: Str = exclaim("hi")
+    return inc(4) + t.len()
+}
+"""
+
 
 def vm_output(module) -> str:
     try:
@@ -84,6 +116,7 @@ def main() -> int:
     demo = Path(r"C:\Users\user\Desktop\OP\examples\demo.axiom")
     check("demo", load_axiom(demo))
     check("concat", load_source(CONCAT_SRC))
+    check("old-mut", load_source(OLD_MUT_SRC))
     return 0
 
 

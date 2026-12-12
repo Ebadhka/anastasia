@@ -6,16 +6,18 @@
   • типы: Int -> i64, Bool -> bool, Decimal -> f64, Str -> String,
     Char -> char, Unit -> (), Vec<T>, Option<T>, Result<T,E> -> Rust-типы
     тех же имён; доменные enum/type (struct) эмитируются как Rust-объявления
-    (enum/struct) с теми же именами; тип с инвариантом получает конструктор
-    `new` с assert! — паритет рантайм-проверки инварианта с VM;
+    (enum/struct, #[derive(Clone)]) с теми же именами; тип с инвариантом
+    получает конструктор `new` с assert! — паритет рантайм-проверки
+    инварианта с VM;
   • выражения: арифметика, сравнения, логика, унарные, вызовы функций,
     доступ к полям, литералы, скобки, диапазоны (включительный `a..b`
     -> Rust `a..=b`), конструкторы вариантов перечислений и литералы
     записей (StructLit -> Rust-структурный литерал);
   • операторы: let/var (let mut для var), присваивание, if/else, while,
-    for-in, return;
+    for-in, return; параметрам, которым присваивают в теле, добавляется `mut`;
   • контракты: requires -> assert!, ensures -> debug_assert! (для функций
     с единственным терминальным return — каноническая форма по P2);
+    `old(<expr>)` — снимок в let-переменную в начале функции;
   • match: литеральные, wildcard- и вариантные паттерны; варианты
     доменных перечислений квидифицируются именем типа (Enum::Variant).
 
@@ -31,7 +33,7 @@ from .ast import (
     Module, Function, Let, Assign, Return, If, For, While,
     ExprStmt, BinOp, UnaryOp, Range, Literal, Name, Call, FieldAccess,
     MatchExpr, Paren, PatternName, PatternCall, Index, VecLit,
-    StructLit, EnumDecl, StructDecl,
+    StructLit, EnumDecl, StructDecl, Old,
 )
 
 
@@ -189,6 +191,10 @@ class RustEmitter:
         # с инвариантом создавались через конструктор `new` с assert!
         # (паритет рантайм-проверки инварианта с VM).
         self._struct_invariants: dict[str, object] = {}
+        # id узла Old -> имя переменной-снимка (`__old_N`) для текущей
+        # функции. Заполняется перед телом функции: old в ensures должен
+        # видеть значения до входа, а не после мутаций параметров.
+        self._old_map: dict[int, str] = {}
 
     # ---------------------------------------------------------------- helpers
     def line(self, text: str) -> None:
@@ -207,6 +213,9 @@ class RustEmitter:
                 parts.append(f"{v.name}({types})")
             else:
                 parts.append(v.name)
+        # Clone нужен для снимков old(...) и клонирования результата, когда
+        # ensures продолжает ссылаться на параметр/локальную после return.
+        self.line("#[derive(Clone)]")
         self.line(f"enum {decl.name} {{ {', '.join(parts)} }}")
 
     def emit_struct_decl(self, decl) -> None:
@@ -218,6 +227,7 @@ class RustEmitter:
         """
         fields = ", ".join(
             f"{f.name}: {self.rust_type(f.ty)}" for f in decl.fields)
+        self.line("#[derive(Clone)]")
         self.line(f"struct {decl.name} {{ {fields} }}")
         invariant = getattr(decl, "invariant", None)
         if invariant is not None:
@@ -312,7 +322,13 @@ class RustEmitter:
     def emit_function(self, fn) -> None:
         name = self._fn_renames.get(fn.name, fn.name)
         self._mut_names = _function_mut_names(fn)
-        params = ", ".join(f"{p.name}: {self.rust_type(p.ty)}" for p in fn.params)
+        self._old_map = {}
+        # Присваиваемым параметрам нужен `mut`: в Axiom параметры мутабельны
+        # (на этом держится examples/lexer.axiom), в Rust — нет по умолчанию.
+        params = ", ".join(
+            ("mut " if p.name in self._mut_names else "")
+            + f"{p.name}: {self.rust_type(p.ty)}"
+            for p in fn.params)
         ret = self.rust_type(fn.return_ty)
         self.line(f"fn {name}({params}) -> {ret} {{")
         self.indent += 1
@@ -321,10 +337,11 @@ class RustEmitter:
             self.line(f"assert!({self.expr(req)});  // requires")
         tail = self.take_tail(fn) if fn.ensures else None
         if tail is not None:
+            self.emit_old_snapshots(fn.ensures)
             pre, val = tail
             for s in pre:
                 self.emit_stmt(s)
-            self.line(f"let __result: {ret} = {self.expr(val)};")
+            self.emit_result_binding(val, ret)
             self.emit_ensures(fn.ensures)
             self.line("return __result;")
         else:
@@ -338,6 +355,7 @@ class RustEmitter:
     def emit_main(self, fn) -> None:
         """Точка входа: функция main печатает результат."""
         self._mut_names = _function_mut_names(fn)
+        self._old_map = {}
         ret = self.rust_type(fn.return_ty)
         self.line("fn main() {")
         self.indent += 1
@@ -345,10 +363,11 @@ class RustEmitter:
             self.line(f"assert!({self.expr(req)});  // requires")
         tail = self.take_tail(fn)
         if tail is not None and ret != "()":
+            self.emit_old_snapshots(fn.ensures)
             pre, val = tail
             for s in pre:
                 self.emit_stmt(s)
-            self.line(f"let __result: {ret} = {self.expr(val)};")
+            self.emit_result_binding(val, ret)
             self.emit_ensures(fn.ensures)
             self.line('println!("{}", __result);')
         else:
@@ -382,6 +401,28 @@ class RustEmitter:
         return any(isinstance(s, Return) for s in body)
 
     # --------------------------------------------------------------- ensures
+    @staticmethod
+    def _is_copy_type(ty) -> bool:
+        """Copy-тип Rust (можно присвоить без перемещения).
+
+        None (тип не выведен) считаем «не клонировать»: emitter без
+        чекера не должен порождать clone() у неизвестного типа.
+        """
+        if ty is None:
+            return True
+        return ty.name in ("Int", "Bool", "Decimal", "Char", "Unit")
+
+    def emit_result_binding(self, val, ret: str) -> None:
+        """`let __result: T = <val>;` с clone для не-Copy типов.
+
+        ensures выполняется после return и может ссылаться на параметр,
+        который иначе был бы перемещён в __result (Str/Vec/доменный тип).
+        """
+        src = self.expr(val)
+        if not self._is_copy_type(getattr(val, "ty", None)):
+            src = f"({src}).clone()"
+        self.line(f"let __result: {ret} = {src};")
+
     def emit_ensures(self, ensures) -> None:
         if not ensures:
             return
@@ -391,6 +432,39 @@ class RustEmitter:
                 self.line(f"debug_assert!({self.expr(ens)});  // ensures")
         finally:
             self.in_ensures = False
+
+    def emit_old_snapshots(self, ensures) -> None:
+        """Эмитит снимки old(...) в начале функции — до тела и мутаций.
+
+        Каждое выражение old вычисляется один раз в let-переменную; в
+        постусловии ссылка на узел Old заменяется этой переменной. Для
+        владеемых типов (Str/Vec/Option/Result) добавляется clone(), иначе
+        параметр был бы перемещён и стал недоступен телу функции.
+        """
+        self._old_map = {}
+        nodes = []
+
+        def walk(node) -> None:
+            if isinstance(node, Old):
+                nodes.append(node)
+            if dataclasses.is_dataclass(node):
+                for f in dataclasses.fields(node):
+                    walk(getattr(node, f.name, None))
+            elif isinstance(node, (list, tuple)):
+                for item in node:
+                    walk(item)
+
+        for ens in ensures:
+            walk(ens)
+        for node in nodes:
+            var = f"__old_{len(self._old_map)}"
+            self._old_map[id(node)] = var
+            src = self.expr(node.inner)
+            ty = getattr(node, "ty", None)
+            if ty is not None and ty.name in (
+                    "Str", "Vec", "Option", "Result"):
+                src = f"({src}).clone()"
+            self.line(f"let {var} = {src};")
 
     # ------------------------------------------------------------ statements
     def emit_stmt(self, stmt) -> None:
@@ -457,6 +531,12 @@ class RustEmitter:
     def expr(self, node) -> str:
         if isinstance(node, Paren):
             return f"({self.expr(node.inner)})"
+        if isinstance(node, Old):
+            var = self._old_map.get(id(node))
+            if var is None:
+                raise ValueError(
+                    "rust-бэкенд: old(...) допустим только в ensures")
+            return var
         if isinstance(node, Literal):
             return self.literal(node)
         if isinstance(node, Name):

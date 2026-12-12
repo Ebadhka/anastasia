@@ -157,6 +157,18 @@ class Call(Expr):
 
 
 @dataclass
+class Old(Expr):
+    """`old(<expr>)` в постусловии: значение выражения до входа в функцию.
+
+    Спецформа контрактов (docs/02-syntax.md §7, docs/04-contracts.md §2.2).
+    Допустима только в `ensures`; VM захватывает значение при входе в
+    функцию, Rust-бэкенд эмитит эквивалентный снимок в начале функции.
+    """
+    inner: Expr
+    ty: Optional[TypeRef] = None
+
+
+@dataclass
 class BinOp(Expr):
     op: str          # + - * / == != < <= > >=
     left: Expr

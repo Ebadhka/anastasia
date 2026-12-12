@@ -94,6 +94,62 @@ func main() -> Int
 }
 """
 
+GOOD_OLD = """
+module good_old
+
+func bump(x: Int) -> Int
+  effects: Pure
+  requires: true
+  ensures: x == old(x) + 1 and result == x
+{
+    x = x + 1
+    return x
+}
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return bump(4)
+}
+"""
+
+BAD_OLD = """
+module bad_old
+
+func bump(x: Int) -> Int
+  effects: Pure
+  requires: true
+  ensures: result == old(x)
+{
+    x = x + 1
+    return x
+}
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return bump(4)
+}
+"""
+
+BAD_LET_ASSIGN = """
+module bad_let
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    let x: Int = 0
+    x = 1
+    return x
+}
+"""
+
 
 def run(label: str, src: str, expect: object) -> int:
     print(f"=== {label} ===")
@@ -132,6 +188,9 @@ def main() -> int:
     rc |= run("нарушенный инвариант", BAD_INVARIANT, expect="error")
     rc |= run("нарушенное requires", BAD_REQUIRES, expect="error")
     rc |= run("корректное requires", GOOD_REQUIRES, expect=5)
+    rc |= run("old видит вход, ensures — текущее значение", GOOD_OLD, expect=5)
+    rc |= run("нарушенное old-постусловие", BAD_OLD, expect="error")
+    rc |= run("присваивание let-привязке", BAD_LET_ASSIGN, expect="error")
     print("ИТОГ:", "OK" if rc == 0 else "FAIL")
     return rc
 

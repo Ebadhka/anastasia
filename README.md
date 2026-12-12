@@ -70,7 +70,7 @@ OP/
 │   ├── test_option_match.py   ← матчинг Option: Some/None (VM)
 │   ├── test_selfhost_lexer.py ← VM-лексер vs эталонный axiomc.lexer
 │   ├── test_typer.py          ← тесты статического чекера
-│   └── test_vm_contracts.py   ← смоук рантайм-контрактов VM
+│   └── test_vm_contracts.py   ← смоук рантайм-контрактов VM (old/инварианты)
 └── docs/
     ├── 00-vision.md           ← тезис, модель авторства, сравнение с Rust
     ├── 01-principles.md       ← дизайн-принципы подробно
@@ -97,6 +97,8 @@ OP/
   - [x] Статическая проверка типов и множеств эффектов (`axiomc/typer.py`)
   - [x] Трансляция в Rust (`axiomc/rust.py`), сверка с VM
   - [x] Рантайм-проверка контрактов: requires/ensures, инварианты циклов и типов (VM)
+  - [x] Мутабельность привязок (`let`/`var`/параметры) и `old(...)` в ensures
+        (тайпер, VM, Rust-бэкенд)
   - [x] CLI `run` / `rust` / `check` (`axiomc/cli.py`)
   - [~] Частичная самодостаточность — пример-лексер на Axiom (`examples/lexer.axiom`),
         семантика совпадает с эталонной (`tools/test_selfhost_lexer.py`)

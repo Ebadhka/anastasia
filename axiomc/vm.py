@@ -2,11 +2,14 @@
 
 Выполняет AST, построенный парсером. Реализует:
   • значения: Int, Bool, Char, Decimal, Str, Vec, Option, Result, записи;
-  • привязки let/var и присваивание;
+  • привязки let/var и присваивание; запись в `let`-привязку или
+    переменную цикла — ошибка времени выполнения (как в тайпере);
   • управление: if/else, for-in, while+invariant, match, return;
   • вызовы функций (рекурсия через таблицу глобальных функций) и методов;
-  • базовую проверку контрактов: requires при входе, ensures при выходе,
-    инварианты циклов при каждой проверке условия;
+  • базовую проверку контрактов: requires при входе, ensures при выходе
+    (постусловие видит текущие значения параметров), инварианты циклов при
+    каждой проверке условия; `old(<expr>)` в ensures — снимок значения на
+    входе в функцию;
   • арифметику Int в 64-битном диапазоне (переполнение — ошибка,
     деление — с отбрасыванием к нулю, семантика совпадает с Rust-бэкендом).
 
@@ -15,13 +18,15 @@ VM намеренно самодостаточна: это «эталон» се
 """
 from __future__ import annotations
 
+import copy
+import dataclasses
 import decimal
 from typing import Any, Dict, List, Optional
 
 from .ast import (
     Module, Function, Param, Let, Assign, Return, If, For, While,
     ExprStmt, BinOp, UnaryOp, Range, Literal, Name, Call, FieldAccess,
-    MatchExpr, Paren, Index, VecLit, EnumDecl, StructDecl, StructLit,
+    MatchExpr, Paren, Index, VecLit, EnumDecl, StructDecl, StructLit, Old,
 )
 
 decimal.getcontext().prec = 50
@@ -194,10 +199,12 @@ def num_op(op: str, a: Any, b: Any) -> Any:
 # Окружение (цепочка областей видимости)
 # ---------------------------------------------------------------------------
 class Env:
-    __slots__ = ("vars", "parent")
+    __slots__ = ("vars", "mutable", "parent")
 
     def __init__(self, parent: Optional["Env"] = None):
         self.vars: Dict[str, Any] = {}
+        # Имя -> можно ли присваивать (let и переменные цикла — нельзя).
+        self.mutable: Dict[str, bool] = {}
         self.parent = parent
 
     def get(self, name: str) -> Any:
@@ -217,15 +224,19 @@ class Env:
     def set(self, name: str, value: Any) -> None:
         # присваивание существующей привязки идёт в ту область, где она есть
         if name in self.vars:
+            if not self.mutable.get(name, True):
+                raise AxiomError(
+                    f"присваивание неизменяемой привязке '{name}'")
             self.vars[name] = value
             return
         if self.parent is not None and self.parent.has(name):
             self.parent.set(name, value)
             return
-        self.vars[name] = value
+        raise AxiomError(f"присваивание неизвестному имени '{name}'")
 
-    def define(self, name: str, value: Any) -> None:
+    def define(self, name: str, value: Any, mutable: bool = True) -> None:
         self.vars[name] = value
+        self.mutable[name] = mutable
 
 
 class ReturnSignal(Exception):
@@ -254,9 +265,13 @@ class VM:
         # имя варианта -> (имя перечисления, Variant)
         self.variants: Dict[str, Any] = {}
         self.globals: Env = Env()
+        # Стек снимков old(...) по вызовам функций: при входе в функцию
+        # захватываются значения выражений old из ensures, чтобы постусловие
+        # видело состояние до тела. Стек нужен из-за рекурсии.
+        self._old_stack: List[Dict[int, Any]] = []
         # встроенные функции видны из любой области (цепочка Env)
         for name, fn in BUILTINS.items():
-            self.globals.define(name, fn)
+            self.globals.define(name, fn, mutable=False)
 
     # ------------------------------------------------------------------ запуск
     def run_module(self, module: Module, entry: str = "main") -> Any:
@@ -293,22 +308,61 @@ class VM:
             for req in fn.requires:
                 if not self.eval_expr(req, env):
                     raise AxiomError(f"нарушено предусловие функции {fn.name}")
-        result = None
+        # Снимок old(...) — до выполнения тела (после requires: отклонённый
+        # вызов не должен вычислять постусловия). Стек — из-за рекурсии.
+        old_values = None
+        if self.check_contracts and fn.ensures:
+            old_values = self._snapshot_old(fn.ensures, env)
+        if old_values is not None:
+            self._old_stack.append(old_values)
         try:
-            for stmt in fn.body:
-                self.exec_stmt(stmt, env)
-        except ReturnSignal as r:
-            result = r.value
-        # проверка постусловий
-        if self.check_contracts:
-            env_after = Env(self.globals)
-            env_after.define("result", result)
-            for p, a in zip(fn.params, args):
-                env_after.define(p.name, a)
-            for ens in fn.ensures:
-                if not self.eval_expr(ens, env_after):
-                    raise AxiomError(f"нарушено постусловие функции {fn.name}")
-        return result
+            result = None
+            try:
+                for stmt in fn.body:
+                    self.exec_stmt(stmt, env)
+            except ReturnSignal as r:
+                result = r.value
+            # проверка постусловий
+            if self.check_contracts:
+                env_after = Env(self.globals)
+                env_after.define("result", result)
+                # Постусловие видит ТЕКУЩИЕ значения параметров: тело могло
+                # их изменить. Состояние до входа — только через old(...).
+                for p in fn.params:
+                    env_after.define(p.name, env.get(p.name))
+                for ens in fn.ensures:
+                    if not self.eval_expr(ens, env_after):
+                        raise AxiomError(
+                            f"нарушено постусловие функции {fn.name}")
+            return result
+        finally:
+            if old_values is not None:
+                self._old_stack.pop()
+
+    def _snapshot_old(self, ensures: List[Any], env: Env) -> Dict[int, Any]:
+        """Захватить значения всех old(<expr>) из ensures при входе.
+
+        Ключ — id узла Old (AST функции живёт весь вызов). Значения
+        копируются, чтобы последующие мутации контейнеров не меняли снимок.
+        """
+        nodes: List[Old] = []
+
+        def walk(node: Any) -> None:
+            if isinstance(node, Old):
+                nodes.append(node)
+            if dataclasses.is_dataclass(node):
+                for f in dataclasses.fields(node):
+                    walk(getattr(node, f.name, None))
+            elif isinstance(node, (list, tuple)):
+                for item in node:
+                    walk(item)
+
+        for ens in ensures:
+            walk(ens)
+        values: Dict[int, Any] = {}
+        for node in nodes:
+            values[id(node)] = copy.deepcopy(self.eval_expr(node.inner, env))
+        return values
 
     def _check_loop_invariant(self, stmt: "While", env: Env) -> None:
         """Проверяет инвариант цикла перед каждой проверкой условия.
@@ -324,7 +378,7 @@ class VM:
     def exec_stmt(self, stmt: Any, env: Env) -> None:
         if isinstance(stmt, Let):
             value = self.eval_expr(stmt.value, env)
-            env.define(stmt.name, value)
+            env.define(stmt.name, value, mutable=stmt.mutable)
             return
         if isinstance(stmt, Assign):
             value = self.eval_expr(stmt.value, env)
@@ -344,7 +398,8 @@ class VM:
         if isinstance(stmt, For):
             iterable = self.eval_expr(stmt.iterable, env)
             for item in iterable:
-                env.define(stmt.var, item)
+                # Переменная цикла неизменяема (как `let` в Rust/тайпере).
+                env.define(stmt.var, item, mutable=False)
                 try:
                     for s in stmt.body:
                         self.exec_stmt(s, env)
@@ -379,6 +434,13 @@ class VM:
             return expr.value
         if isinstance(expr, VecLit):
             return [self.eval_expr(it, env) for it in expr.items]
+        if isinstance(expr, Old):
+            if not self._old_stack:
+                raise AxiomError("old(...) допустим только в ensures")
+            saved = self._old_stack[-1]
+            if id(expr) not in saved:
+                raise AxiomError("old(...) допустим только в ensures")
+            return saved[id(expr)]
         if isinstance(expr, Name):
             if env.has(expr.name):
                 return env.get(expr.name)
@@ -549,7 +611,7 @@ class VM:
             return
         check_env = Env(env)
         for name, value in fields.items():
-            check_env.define(name, value)
+            check_env.define(name, value, mutable=False)
         if not self.eval_expr(invariant, check_env):
             raise AxiomError(f"нарушен инвариант типа '{type_name}'")
 

@@ -8,7 +8,8 @@
   enum/type (синоним struct) — типы с полями, вариантами и необязательным
   инвариантом `invariant <expr>`, let/var, присваивание, return,
   if/else, for-in, while+invariant, match (выражение и statement),
-  арифметика/сравнения, вызовы, доступ к полям, литералы.
+  арифметика/сравнения, вызовы, доступ к полям, литералы,
+  спецформа контрактов old(<expr>).
 """
 from __future__ import annotations
 
@@ -464,8 +465,22 @@ class Parser:
         return self.parse_primary()
 
     def parse_primary(self):
-        from .ast import Literal, Name, Call, FieldAccess, MatchExpr, Paren, Index, VecLit, StructLit
+        from .ast import (
+            Literal, Name, Call, FieldAccess, MatchExpr, Paren, Index, VecLit,
+            StructLit, Old,
+        )
         tok = self.peek()
+        # Спецформа контрактов old(<expr>): значение выражения до входа
+        # в функцию (docs/02-syntax.md §7). Контекстное слово, не ключевое:
+        # `old` остаётся допустимым именем поля/переменной.
+        if (tok.kind == "NAME" and tok.text == "old"
+                and self.peek(1).kind == "PUNCT"
+                and self.peek(1).text == "("):
+            self.next()
+            self.next()
+            inner = self.parse_expr()
+            self.expect_punct(")")
+            return self._parse_postfix(Old(inner).with_span(tok))
         # литералы
         if tok.kind == "NUM":
             self.next()

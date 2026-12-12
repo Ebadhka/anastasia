@@ -192,6 +192,43 @@ CASES = [
      'module m\nstruct Money invariant cents + 1 { cents: Int }\n'
      'func main() -> Int { return 0 }',
      ["инвариант типа 'Money': ожидался Bool, получен Int"]),
+    # --- мутабельность привязок (docs/02 §4, §10) --------------------------
+    ("присваивание let-привязке — ошибка",
+     'module m\nfunc main() -> Int { let x: Int = 0\nx = 1\nreturn x }',
+     ["присваивание неизменяемой привязке 'x'"]),
+    ("присваивание var-привязке — законно",
+     'module m\nfunc main() -> Int { var x: Int = 0\nx = 1\nreturn x }',
+     []),
+    ("присваивание параметру — законно",
+     'module m\nfunc f(x: Int) -> Int { x = x + 1\nreturn x }\n'
+     'func main() -> Int { return f(1) }',
+     []),
+    ("тень let в for не делает внешнюю var неизменяемой",
+     'module m\nfunc main() -> Int { var x: Int = 0\n'
+     'for i in 1..2 { let x: Int = 5 }\nx = 1\nreturn x }',
+     []),
+    # --- old(...) в контрактах (docs/02 §7, docs/04 §2.2) ------------------
+    ("old в ensures типизируется",
+     'module m\nfunc f(x: Int) -> Int\n  effects: Pure\n'
+     '  requires: true\n  ensures: result == old(x) + 1\n{\n'
+     '    x = x + 1\n    return x\n}\n'
+     'func main() -> Int { return f(1) }',
+     []),
+    ("old вне ensures — ошибка",
+     'module m\nfunc f(x: Int) -> Int\n  effects: Pure\n'
+     '  requires: old(x) > 0\n  ensures: true\n{\n    return x\n}\n'
+     'func main() -> Int { return f(1) }',
+     ["old(...) допустим только в ensures"]),
+    ("old(result) — ошибка: до входа результата нет",
+     'module m\nfunc f() -> Int\n  effects: Pure\n  requires: true\n'
+     '  ensures: old(result) == 0\n{\n    return 1\n}\n'
+     'func main() -> Int { return f() }',
+     ["неизвестное имя 'result'"]),
+    ("вложенный old — ошибка",
+     'module m\nfunc f(x: Int) -> Int\n  effects: Pure\n  requires: true\n'
+     '  ensures: old(old(x)) == 0\n{\n    return x\n}\n'
+     'func main() -> Int { return f(1) }',
+     ["old(...) не может быть вложенным"]),
 ]
 
 

@@ -6,7 +6,8 @@
 Поддерживаемое ядро:
   module, import, func с секциями effects/requires/ensures,
   enum/type (синоним struct) — типы с полями, вариантами и необязательным
-  инвариантом `invariant <expr>`, let/var, присваивание, return,
+  инвариантом `invariant <expr>`, let/var, присваивание (имени и полю
+  записи), return,
   if/else, for-in, while+invariant, match (выражение и statement),
   арифметика/сравнения, вызовы, доступ к полям, литералы,
   спецформа контрактов old(<expr>).
@@ -307,7 +308,8 @@ class Parser:
     # ----------------------------------------------------------------- stmts
     def parse_stmt(self):
         from .ast import (
-            Let, Assign, Return, If, For, While, ExprStmt,
+            Let, Assign, Return, If, For, While, ExprStmt, FieldAssign,
+            Name, FieldAccess,
         )
         start = self.peek()
         if self.at_kw("let", "var"):
@@ -329,10 +331,15 @@ class Parser:
             return self._mark(ExprStmt(expr), start)
         # выражение-statement или присваивание
         first = self.parse_expr()
-        if self.at("PUNCT", "=") and isinstance(first, type(None)) is False and first.__class__.__name__ == "Name":
-            self.next()
-            value = self.parse_expr()
-            return self._mark(Assign(first.name, value), start)
+        if self.at("PUNCT", "="):
+            if isinstance(first, Name):
+                self.next()
+                value = self.parse_expr()
+                return self._mark(Assign(first.name, value), start)
+            if isinstance(first, FieldAccess):
+                self.next()
+                value = self.parse_expr()
+                return self._mark(FieldAssign(first, value), start)
         return self._mark(ExprStmt(first), start)
 
     def parse_let_stmt(self):
@@ -534,7 +541,7 @@ class Parser:
                 field_tok = self.next()
                 if field_tok.kind != "NAME":
                     raise ParseError("ожидалось имя поля", field_tok.line, field_tok.col)
-                base = FieldAccess(base, field_tok.text)
+                base = FieldAccess(base, field_tok.text).with_span(field_tok)
             elif self.at("PUNCT", "("):
                 self.next()
                 args = []

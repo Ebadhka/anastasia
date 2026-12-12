@@ -234,6 +234,41 @@ func main() -> Int
 }
 """
 
+FIELD_ASSIGN_SRC = """module field_assign
+
+type Counter invariant value >= 0 {
+    value: Int
+}
+
+func bump(c: Counter) -> Int
+  ensures: c.value == old(c.value) + 1
+{
+    c.value = c.value + 1
+    return c.value
+}
+
+func main() -> Int
+{
+    var c: Counter = Counter { value: 3 }
+    c.value = c.value + 1
+    return c.value + bump(Counter { value: 10 })
+}
+"""
+
+FIELD_MUTATION_VIOLATION_SRC = """module field_bad
+
+type Counter invariant value >= 0 {
+    value: Int
+}
+
+func main() -> Int
+{
+    var c: Counter = Counter { value: 0 }
+    c.value = -1
+    return c.value
+}
+"""
+
 if __name__ == "__main__":
     check("enum_match", ENUM_SRC)
     check("struct_fields", STRUCT_SRC)
@@ -242,4 +277,6 @@ if __name__ == "__main__":
     check("option_match", OPTION_SRC)
     check("struct_invariant", INVARIANT_SRC)
     check_fail("struct_invariant_violation", INVARIANT_VIOLATION_SRC)
+    check("field_assign", FIELD_ASSIGN_SRC)
+    check_fail("field_mutation_invariant", FIELD_MUTATION_VIOLATION_SRC)
     print("ALL OK")

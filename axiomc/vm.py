@@ -4,6 +4,8 @@
   • значения: Int, Bool, Char, Decimal, Str, Vec, Option, Result, записи;
   • привязки let/var и присваивание; запись в `let`-привязку или
     переменную цикла — ошибка времени выполнения (как в тайпере);
+  • присваивание полю записи с повторной проверкой инварианта типа
+    (docs 02 §8: инвариант проверяется при изменении);
   • управление: if/else, for-in, while+invariant, match, return;
   • вызовы функций (рекурсия через таблицу глобальных функций) и методов;
   • базовую проверку контрактов: requires при входе, ensures при выходе
@@ -27,6 +29,7 @@ from .ast import (
     Module, Function, Param, Let, Assign, Return, If, For, While,
     ExprStmt, BinOp, UnaryOp, Range, Literal, Name, Call, FieldAccess,
     MatchExpr, Paren, Index, VecLit, EnumDecl, StructDecl, StructLit, Old,
+    FieldAssign,
 )
 
 decimal.getcontext().prec = 50
@@ -238,6 +241,14 @@ class Env:
         self.vars[name] = value
         self.mutable[name] = mutable
 
+    def is_mutable(self, name: str) -> bool:
+        """Можно ли присваивать привязке (с учётом внешних областей)."""
+        if name in self.vars:
+            return self.mutable.get(name, True)
+        if self.parent is not None:
+            return self.parent.is_mutable(name)
+        return False
+
 
 class ReturnSignal(Exception):
     def __init__(self, value: Any):
@@ -383,6 +394,33 @@ class VM:
         if isinstance(stmt, Assign):
             value = self.eval_expr(stmt.value, env)
             env.set(stmt.name, value)
+            return
+        if isinstance(stmt, FieldAssign):
+            target = stmt.target
+            # Вложенные поля не поддерживаем: иначе неясно, инвариант
+            # какой записи перепроверять после изменения.
+            if not isinstance(target.obj, Name):
+                raise AxiomError(
+                    "присваивание вложенному полю не поддерживается")
+            root = target.obj.name
+            if env.has(root) and not env.is_mutable(root):
+                raise AxiomError(
+                    f"присваивание полю неизменяемой привязки '{root}'")
+            obj = self.eval_expr(target.obj, env)
+            value = self.eval_expr(stmt.value, env)
+            if isinstance(obj, Rec):
+                if target.field not in obj.fields:
+                    raise AxiomError(
+                        f"поле не найдено: {target.field} у {obj.type_name}")
+                obj.fields[target.field] = value
+                # Инвариант проверяется при каждом изменении (docs 02 §8,
+                # docs 04 §2.3): некорректное значение не должно остаться.
+                self.check_type_invariant(obj.type_name, obj.fields, env)
+            elif isinstance(obj, dict):
+                obj[target.field] = value
+            else:
+                raise AxiomError(
+                    f"присваивание поля не для {type(obj).__name__}")
             return
         if isinstance(stmt, Return):
             value = None if stmt.value is None else self.eval_expr(stmt.value, env)

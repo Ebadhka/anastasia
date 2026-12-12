@@ -15,6 +15,8 @@
     записей (StructLit -> Rust-структурный литерал);
   • операторы: let/var (let mut для var), присваивание, if/else, while,
     for-in, return; параметрам, которым присваивают в теле, добавляется `mut`;
+    присваивание полю записи сопровождается повторным `__check()`, если у
+    типа есть инвариант (паритет с VM);
   • контракты: requires -> assert!, ensures -> debug_assert! (для функций
     с единственным терминальным return — каноническая форма по P2);
     `old(<expr>)` — снимок в let-переменную в начале функции;
@@ -33,7 +35,7 @@ from .ast import (
     Module, Function, Let, Assign, Return, If, For, While,
     ExprStmt, BinOp, UnaryOp, Range, Literal, Name, Call, FieldAccess,
     MatchExpr, Paren, PatternName, PatternCall, Index, VecLit,
-    StructLit, EnumDecl, StructDecl, Old,
+    StructLit, EnumDecl, StructDecl, Old, FieldAssign,
 )
 
 
@@ -97,6 +99,10 @@ def _function_mut_names(fn) -> frozenset:
         if dataclasses.is_dataclass(value):
             if isinstance(value, Assign):
                 assigned.add(value.name)
+            elif isinstance(value, FieldAssign) and \
+                    isinstance(value.target.obj, Name):
+                # Изменение поля требует mut у привязки-корня.
+                assigned.add(value.target.obj.name)
             elif isinstance(value, FieldAccess):
                 if (value.field in _MUTATING_METHODS
                         and isinstance(value.obj, Name)):
@@ -195,6 +201,9 @@ class RustEmitter:
         # функции. Заполняется перед телом функции: old в ensures должен
         # видеть значения до входа, а не после мутаций параметров.
         self._old_map: dict[int, str] = {}
+        # Множество полей типа, который сейчас рендерится в контексте
+        # `impl`: имена полей заменяются на `self.<field>` (для __check).
+        self._self_fields: frozenset | None = None
 
     # ---------------------------------------------------------------- helpers
     def line(self, text: str) -> None:
@@ -233,14 +242,27 @@ class RustEmitter:
         if invariant is not None:
             params = ", ".join(
                 f"{f.name}: {self.rust_type(f.ty)}" for f in decl.fields)
+            field_names = ", ".join(f.name for f in decl.fields)
             self.line(f"impl {decl.name} {{")
             self.indent += 1
-            self.line(f"fn new({params}) -> Self {{")
+            # __check вызывается и из new, и после изменения поля:
+            # инвариант — обязательство для любого значения типа.
+            self._self_fields = frozenset(f.name for f in decl.fields)
+            try:
+                cond = self.expr(invariant)
+            finally:
+                self._self_fields = None
+            self.line("fn __check(&self) {")
             self.indent += 1
             self.line(
-                f'assert!({self.expr(invariant)}, '
-                f'"инвариант типа {decl.name}");')
-            self.line(f"Self {{ {', '.join(f.name for f in decl.fields)} }}")
+                f'assert!({cond}, "инвариант типа {decl.name}");')
+            self.indent -= 1
+            self.line("}")
+            self.line(f"fn new({params}) -> Self {{")
+            self.indent += 1
+            self.line(f"let __value = Self {{ {field_names} }};")
+            self.line("__value.__check();")
+            self.line("__value")
             self.indent -= 1
             self.line("}")
             self.indent -= 1
@@ -480,6 +502,15 @@ class RustEmitter:
             )
         elif isinstance(stmt, Assign):
             self.line(f"{stmt.name} = {self.expr(stmt.value)};")
+        elif isinstance(stmt, FieldAssign):
+            self.line(f"{self.expr(stmt.target)} = {self.expr(stmt.value)};")
+            # После изменения поля инвариант типа проверяется повторно —
+            # паритет с VM (docs 02 §8: проверка при изменении).
+            root = stmt.target.obj
+            root_ty = getattr(root, "ty", None)
+            if isinstance(root, Name) and root_ty is not None \
+                    and root_ty.name in self._struct_invariants:
+                self.line(f"{self.expr(root)}.__check();")
         elif isinstance(stmt, Return):
             if stmt.value is None:
                 self.line("return;")
@@ -542,6 +573,8 @@ class RustEmitter:
         if isinstance(node, Name):
             if self.in_ensures and node.name == "result":
                 return "__result"
+            if self._self_fields is not None and node.name in self._self_fields:
+                return f"self.{node.name}"
             variant = self._variants.get(node.name)
             if variant is not None:
                 # Вариант доменного перечисления — в Rust это путь

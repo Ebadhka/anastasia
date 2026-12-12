@@ -211,6 +211,37 @@ CASES = [
      'module m\nfunc main() -> Int { var x: Int = 0\n'
      'for i in 1..2 { let x: Int = 5 }\nx = 1\nreturn x }',
      []),
+    # --- присваивание полю записи (docs/04 §5, docs/02 §8) -----------------
+    ("присваивание поля var-привязки — законно",
+     'module m\ntype Point { x: Int }\n'
+     'func main() -> Int { var p: Point = Point { x: 1 }\n'
+     'p.x = 2\nreturn p.x }',
+     []),
+    ("присваивание поля параметра — законно",
+     'module m\ntype Point { x: Int }\n'
+     'func move(p: Point) -> Int { p.x = 1\nreturn p.x }\n'
+     'func main() -> Int { return move(Point { x: 0 }) }',
+     []),
+    ("присваивание поля let-привязки — ошибка",
+     'module m\ntype Point { x: Int }\n'
+     'func main() -> Int { let p: Point = Point { x: 1 }\n'
+     'p.x = 2\nreturn p.x }',
+     ["присваивание полю неизменяемой привязки 'p'"]),
+    ("присваивание поля не того типа",
+     'module m\ntype Point { x: Int }\n'
+     'func main() -> Int { var p: Point = Point { x: 1 }\n'
+     'p.x = "a"\nreturn p.x }',
+     ["присваивание поля 'x': Str не присваивается к Int"]),
+    ("тип поля известен при доступе",
+     'module m\ntype Point { x: Int }\n'
+     'func main() -> Int { let p: Point = Point { x: 1 }\n'
+     'let s: Str = p.x\nreturn 0 }',
+     ["привязка 's': Int не присваивается к Str"]),
+    ("неизвестное поле типа",
+     'module m\ntype Point { x: Int }\n'
+     'func main() -> Int { let p: Point = Point { x: 1 }\n'
+     'let y: Int = p.y\nreturn y }',
+     ["у типа 'Point' нет поля 'y'"]),
     # --- old(...) в контрактах (docs/02 §7, docs/04 §2.2) ------------------
     ("old в ensures типизируется",
      'module m\nfunc f(x: Int) -> Int\n  effects: Pure\n'

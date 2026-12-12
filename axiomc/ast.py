@@ -264,6 +264,20 @@ class FieldAccess(Expr):
 
 
 @dataclass
+class FieldAssign:
+    """Присваивание полю записи: `obj.field = value`.
+
+    Допускается только для привязки-корня (`obj` — имя): вложенные поля
+    пока не поддерживаются, чтобы не пропустить проверку инварианта
+    внешней записи.
+    """
+
+    target: FieldAccess
+    value: Expr
+    span: tuple = ()
+
+
+@dataclass
 class Index(Expr):
     """Индексация: obj[index] — элемент контейнера или символа строки."""
     obj: Expr

@@ -4,6 +4,8 @@
   • типы выражений;
   • совместимость объявлений let/var и присваиваний, мутабельность привязок
     (`let` и переменная цикла неизменяемы, `var` и параметры — изменяемы);
+  • присваивание полю записи: тип поля берётся из объявления типа,
+    менять поля можно только у изменяемой привязки;
   • типы возврата функций;
   • аргументы и арность вызовов функций;
   • `old(<expr>)` — только в ensures, типизируется в окружении без `result`;
@@ -24,7 +26,7 @@ from .ast import (
     Module, Function, Let, Assign, Return, If, For, While,
     ExprStmt, BinOp, UnaryOp, Range, Literal, Name, Call, FieldAccess,
     MatchExpr, Paren, TypeRef, PatternName, PatternCall, Index, VecLit,
-    EnumDecl, StructDecl, StructLit, Old,
+    EnumDecl, StructDecl, StructLit, Old, FieldAssign,
 )
 
 # ---------------------------------------------------------------------------
@@ -288,6 +290,28 @@ class Typer:
                             f"присваивание '{stmt.name}': "
                             f"{fmt_type(val_t)} не присваивается к "
                             f"{fmt_type(env[stmt.name])}")
+        elif isinstance(stmt, FieldAssign):
+            # `obj.field = value`: тип поля известен из объявления типа;
+            # изменять поля можно только у изменяемой привязки (`var` или
+            # параметр), как и в Rust с `let mut`.
+            val_t = self._check_expr(stmt.value, env)
+            target_t = self._check_expr(stmt.target, env)
+            if not type_eq(val_t, target_t):
+                self._error(
+                    stmt.span,
+                    f"присваивание поля '{stmt.target.field}': "
+                    f"{fmt_type(val_t)} не присваивается к "
+                    f"{fmt_type(target_t)}")
+            root = stmt.target.obj
+            if not isinstance(root, Name):
+                self._error(stmt.span,
+                            "присваивание вложенному полю не поддерживается")
+            elif root.name in env and not self._mut.get(root.name, True):
+                self._error(
+                    stmt.span,
+                    f"присваивание полю неизменяемой привязки "
+                    f"'{root.name}' (изменяемая привязка объявляется "
+                    f"через var)")
         elif isinstance(stmt, Return):
             if stmt.value is not None:
                 val_t = self._check_expr(stmt.value, env)
@@ -430,7 +454,18 @@ class Typer:
         if isinstance(expr, Call):
             return self._check_call(expr, env)
         if isinstance(expr, FieldAccess):
-            self._check_expr(expr.obj, env)
+            obj_t = self._check_expr(expr.obj, env)
+            # Если объект — доменный тип, тип поля известен из объявления:
+            # это даёт проверку выражений вида `account.balance` и ловит
+            # обращение к несуществующему полю.
+            decl = self.types.get(obj_t.name) if obj_t is not None else None
+            if isinstance(decl, StructDecl):
+                for f in decl.fields:
+                    if f.name == expr.field:
+                        return f.ty
+                self._error(
+                    expr.span,
+                    f"у типа '{decl.name}' нет поля '{expr.field}'")
             return None
         if isinstance(expr, Index):
             ot = self._check_expr(expr.obj, env)

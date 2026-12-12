@@ -170,6 +170,18 @@ class Typer:
                     self._error(decl.span,
                                 f"тип '{decl.name}' уже определён")
                 self.types[decl.name] = decl
+        # Проход 1.5: инварианты объявленных типов. Выражение инварианта
+        # вычисляется в окружении полей самого типа: каждое поле доступно
+        # под своим именем с объявленным типом.
+        for decl in module.decls:
+            if isinstance(decl, StructDecl) and decl.invariant is not None:
+                field_env: Dict[str, TypeRef] = {
+                    f.name: f.ty for f in decl.fields
+                }
+                inv_t = self._check_expr(decl.invariant, field_env)
+                self._check_bool(
+                    inv_t, decl.invariant.span,
+                    f"инвариант типа '{decl.name}'")
         # Проход 2: проверяем тела.
         for decl in module.decls:
             if isinstance(decl, Function):

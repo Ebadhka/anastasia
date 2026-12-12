@@ -175,6 +175,23 @@ CASES = [
      'func b() -> Int\n  effects: Pure\n{\n  return 2\n}\n'
      'func main() -> Int\n  effects: IO\n{\n  return a() + b()\n}',
      []),
+    # --- инварианты доменных типов (docs/02-syntax.md §8, docs/04 §2.3) ----
+    ("инвариант типа тип-чекается в окружении полей (type)",
+     'module m\ntype Money invariant cents >= 0 { cents: Int }\n'
+     'func main() -> Int { return 0 }',
+     []),
+    ("инвариант типа: синоним struct",
+     'module m\nstruct Money invariant cents >= 0 { cents: Int }\n'
+     'func main() -> Int { return 0 }',
+     []),
+    ("инвариант типа: неизвестное имя",
+     'module m\nstruct Money invariant missing >= 0 { cents: Int }\n'
+     'func main() -> Int { return 0 }',
+     ["неизвестное имя 'missing'"]),
+    ("инвариант типа: выражение не Bool",
+     'module m\nstruct Money invariant cents + 1 { cents: Int }\n'
+     'func main() -> Int { return 0 }',
+     ["инвариант типа 'Money': ожидался Bool, получен Int"]),
 ]
 
 

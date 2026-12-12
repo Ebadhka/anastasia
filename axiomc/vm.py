@@ -527,7 +527,31 @@ class VM:
     def eval_struct_lit(self, expr: StructLit, env: Env) -> Rec:
         """Литерал доменного типа: `Name { field: expr, ... }` -> Rec."""
         fields = {name: self.eval_expr(value, env) for name, value in expr.fields}
+        self.check_type_invariant(expr.name, fields, env)
         return Rec(expr.name, fields)
+
+    def check_type_invariant(self, type_name: str, fields: Dict[str, Any],
+                             env: Env) -> None:
+        """Проверяет инвариант доменного типа при создании значения.
+
+        Инвариант (`invariant <expr>` в объявлении `type`/`struct`)
+        вычисляется в окружении, где каждое поле связано своим значением;
+        ложный результат — ошибка времени выполнения (семантика «нельзя
+        создать некорректное значение», docs/04-contracts.md §2.3).
+
+        В отличие от requires/ensures/инвариантов цикла эта проверка не
+        отключается флагом ``check_contracts``: инвариант — часть семантики
+        типа (Rust-бэкенд также всегда эмитит проверку в конструкторе).
+        """
+        decl = self.types.get(type_name)
+        invariant = getattr(decl, "invariant", None) if decl is not None else None
+        if invariant is None:
+            return
+        check_env = Env(env)
+        for name, value in fields.items():
+            check_env.define(name, value)
+        if not self.eval_expr(invariant, check_env):
+            raise AxiomError(f"нарушен инвариант типа '{type_name}'")
 
     def dispatch_method(self, base: Any, method: str, args: List[Any]) -> Any:
         # встроенные методы контейнеров/примитивов

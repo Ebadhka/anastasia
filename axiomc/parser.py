@@ -5,7 +5,8 @@
 
 Поддерживаемое ядро:
   module, import, func с секциями effects/requires/ensures,
-  enum/struct (типы с полями и вариантами), let/var, присваивание, return,
+  enum/type (синоним struct) — типы с полями, вариантами и необязательным
+  инвариантом `invariant <expr>`, let/var, присваивание, return,
   if/else, for-in, while+invariant, match (выражение и statement),
   арифметика/сравнения, вызовы, доступ к полям, литералы.
 """
@@ -28,6 +29,11 @@ class Parser:
         self.tokens = tokens
         self.source = source
         self.pos = 0
+        # Пока True, `Name { ... }` не трактуется как литерал записи.
+        # Нужно при разборе клаузы `invariant <expr>` структуры: тело
+        # структуры (`{ field: Type ... }`) синтаксически похоже на литерал,
+        # и выражение-имя (`invariant flag`) иначе «съест» его.
+        self._no_struct_lit = False
 
     # ------------------------------------------------------------------ utils
     def peek(self, offset: int = 0) -> Token:
@@ -91,7 +97,7 @@ class Parser:
                 decls.append(self._mark(self.parse_func(), start))
             elif self.at_kw("enum"):
                 decls.append(self._mark(self._parse_enum(), start))
-            elif self.at_kw("struct"):
+            elif self.at_kw("struct", "type"):
                 decls.append(self._mark(self._parse_struct(), start))
             elif self.at_kw("let", "var"):
                 decls.append(self._mark(self.parse_let_stmt(), start))
@@ -222,13 +228,31 @@ class Parser:
         return EnumDecl(name=name.text, variants=variants, span=(name_tok.line, name_tok.col))
 
     def _parse_struct(self):
-        """`struct Name { field: Type ... }` — поля через новые строки."""
+        """`type Name [invariant <expr>] { field: Type ... }` (синоним —
+        `struct Name ...`) — поля через новые строки. Необязательный
+        инвариант задаёт обязательство, верное для любого корректного
+        значения типа (docs/02-syntax.md §8)."""
         from .ast import StructDecl, StructField
         name_tok = self.peek()
-        self.expect_kw("struct")
+        if not self.at_kw("struct", "type"):
+            t = self.peek()
+            raise ParseError(
+                f"ожидался ключ 'type' или 'struct', получено {t.text!r}",
+                t.line, t.col)
+        self.next()
         name = self.next()
         if name.kind != "NAME":
             raise ParseError("ожидалось имя записи", name.line, name.col)
+        invariant = None
+        if self.at_kw("invariant"):
+            self.next()
+            # Инвариант — выражение; тело структуры за ним не должно быть
+            # принято за литерал записи (см. комментарий в __init__).
+            self._no_struct_lit = True
+            try:
+                invariant = self.parse_expr()
+            finally:
+                self._no_struct_lit = False
         self.expect_punct("{")
         fields: List[StructField] = []
         self.skip_newlines()
@@ -246,7 +270,8 @@ class Parser:
                 self.next()
                 self.skip_newlines()
         self.expect_punct("}")
-        return StructDecl(name=name.text, fields=fields, span=(name_tok.line, name_tok.col))
+        return StructDecl(name=name.text, fields=fields, invariant=invariant,
+                          span=(name_tok.line, name_tok.col))
 
     # ------------------------------------------------------------------- type
     def parse_type(self):
@@ -523,6 +548,8 @@ class Parser:
         `имя :` — так `match x {`, `if x {` и тела блоков не путаются.
         """
         from .ast import StructLit
+        if self._no_struct_lit:
+            return None
         save = self.pos
         if not self.at("PUNCT", "{"):
             return None

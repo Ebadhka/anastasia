@@ -63,6 +63,42 @@ def check(name: str, src: str) -> None:
     print(f"PASS ({name})")
 
 
+def check_fail(name: str, src: str) -> None:
+    """Ожидаем отказ и от VM, и от Rust-бинаря (нарушение инварианта типа).
+
+    VM бросает AxiomError при создании некорректного значения; Rust-бинарь
+    паникует на assert! в сгенерированном конструкторе `new` (паритет
+    рантайм-проверки инварианта). Компиляция при этом обязана пройти.
+    """
+    module = load_source(src)
+    rust_src = transpile(module)
+    print(f"=== {name} ===")
+    print(rust_src)
+    try:
+        value = interpret(module)
+    except AxiomError as e:
+        print(f"VM ожидаемо упала: {e}")
+    else:
+        raise SystemExit(f"FAIL ({name}): VM не упала, значение {value!r}")
+    with tempfile.TemporaryDirectory() as tmp:
+        rs = Path(tmp) / "main.rs"
+        exe = Path(tmp) / ("main.exe" if sys.platform == "win32" else "main")
+        rs.write_text(rust_src, encoding="utf-8")
+        proc = subprocess.run(
+            ["rustc", "-O", "-o", str(exe), str(rs)],
+            capture_output=True, text=True,
+        )
+        if proc.returncode != 0:
+            print("--- rustc stderr ---")
+            print(proc.stderr)
+            raise SystemExit(f"FAIL ({name}): rustc не скомпилировал")
+        proc = subprocess.run([str(exe)], capture_output=True, text=True)
+        if proc.returncode == 0:
+            raise SystemExit(f"FAIL ({name}): Rust-бинарь не упал")
+        print(f"Rust ожидаемо запаниковал (код {proc.returncode})")
+    print(f"PASS ({name})")
+
+
 ENUM_SRC = """module enums
 
 enum Color { Red Green Blue }
@@ -165,10 +201,45 @@ func main() -> Int
 }
 """
 
+INVARIANT_SRC = """module invariants
+
+type Money invariant cents >= 0 {
+    cents: Int
+}
+
+func add(a: Money, b: Money) -> Money
+{
+    return Money { cents: a.cents + b.cents }
+}
+
+func main() -> Int
+{
+    let a: Money = Money { cents: 30 }
+    let b: Money = Money { cents: 12 }
+    let s: Money = add(a, b)
+    return s.cents
+}
+"""
+
+INVARIANT_VIOLATION_SRC = """module invariant_bad
+
+struct Money invariant cents >= 0 {
+    cents: Int
+}
+
+func main() -> Int
+{
+    let m: Money = Money { cents: -5 }
+    return m.cents
+}
+"""
+
 if __name__ == "__main__":
     check("enum_match", ENUM_SRC)
     check("struct_fields", STRUCT_SRC)
     check("enum_payload", PAYLOAD_SRC)
     check("result_match", RESULT_SRC)
     check("option_match", OPTION_SRC)
+    check("struct_invariant", INVARIANT_SRC)
+    check_fail("struct_invariant_violation", INVARIANT_VIOLATION_SRC)
     print("ALL OK")

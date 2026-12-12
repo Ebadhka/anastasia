@@ -25,6 +25,7 @@ KEYWORDS = {
     "return": "return",
     "enum": "enum",
     "struct": "struct",
+    "type": "type",
     "effects": "effects",
     "requires": "requires",
     "ensures": "ensures",

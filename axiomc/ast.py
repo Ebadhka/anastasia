@@ -97,6 +97,10 @@ class StructDecl:
 
     name: str
     fields: List[StructField] = field(default_factory=list)
+    # Необязательное выражение-инвариант (`invariant <expr>`): обязательство,
+    # верное для любого корректного значения типа. Проверяется при каждом
+    # создании значения (VM) и типизируется статически (тайпер).
+    invariant: Optional[Expr] = None
     span: tuple = ()
 
 

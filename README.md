@@ -92,17 +92,17 @@ OP/
   - [x] Лексер, парсер, AST (`axiomc/lexer.py`, `parser.py`, `ast.py`)
   - [x] Интерпретатор ядра — VM (`axiomc/vm.py`)
   - [x] Диапазоны `a..b` — включительные (парсер, VM, Rust `a..=b`, чекер)
-  - [x] enum/struct и паттерны `match` (парсер, VM, Rust-бэкенд, чекер)
+  - [x] enum/type (синоним `struct`) и паттерны `match` (парсер, VM, Rust-бэкенд, чекер)
   - [x] Option/Result как встроенные enum-типы с юнит- и payload-вариантами
   - [x] Статическая проверка типов и множеств эффектов (`axiomc/typer.py`)
   - [x] Трансляция в Rust (`axiomc/rust.py`), сверка с VM
-  - [x] Рантайм-проверка контрактов и инвариантов циклов (VM)
+  - [x] Рантайм-проверка контрактов: requires/ensures, инварианты циклов и типов (VM)
   - [x] CLI `run` / `rust` / `check` (`axiomc/cli.py`)
   - [~] Частичная самодостаточность — пример-лексер на Axiom (`examples/lexer.axiom`),
         семантика совпадает с эталонной (`tools/test_selfhost_lexer.py`)
   - [ ] Доказательственный верификатор смысловых предикатов
 - [~] Фаза 3 — тулинг и examples
-  - [x] Тесты: чекер, эффекты, VM-контракты, VM-vs-Rust (enum/Option/ranges/indexing)
+  - [x] Тесты: чекер, эффекты, VM-контракты, VM-vs-Rust (enum/Option/ranges/indexing/invariants)
   - [x] Golden-тесты кодогенерации (`tools/test_emit_snapshot.py`, снимки в `tools/golden/`)
   - [x] CI-прогон всех тестов (`.github/workflows/ci.yml`)
   - [ ] Редакторская интеграция (диагностика с позициями)

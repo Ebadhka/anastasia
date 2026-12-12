@@ -5,8 +5,9 @@
 
   • типы: Int -> i64, Bool -> bool, Decimal -> f64, Str -> String,
     Char -> char, Unit -> (), Vec<T>, Option<T>, Result<T,E> -> Rust-типы
-    тех же имён; доменные enum/struct эмитируются как Rust-объявления
-    (enum/struct) с теми же именами;
+    тех же имён; доменные enum/type (struct) эмитируются как Rust-объявления
+    (enum/struct) с теми же именами; тип с инвариантом получает конструктор
+    `new` с assert! — паритет рантайм-проверки инварианта с VM;
   • выражения: арифметика, сравнения, логика, унарные, вызовы функций,
     доступ к полям, литералы, скобки, диапазоны (включительный `a..b`
     -> Rust `a..=b`), конструкторы вариантов перечислений и литералы
@@ -183,6 +184,11 @@ class RustEmitter:
         # Заполняется в emit_module по объявлениям EnumDecl; нужен, чтобы
         # квалифицировать конструкторы вариантов (Enum::Variant).
         self._variants: dict[str, tuple[str, int]] = {}
+        # Имя доменного типа -> его объявление StructDecl с инвариантом.
+        # Заполняется в emit_module; нужен, чтобы литералы доменных типов
+        # с инвариантом создавались через конструктор `new` с assert!
+        # (паритет рантайм-проверки инварианта с VM).
+        self._struct_invariants: dict[str, object] = {}
 
     # ---------------------------------------------------------------- helpers
     def line(self, text: str) -> None:
@@ -204,10 +210,31 @@ class RustEmitter:
         self.line(f"enum {decl.name} {{ {', '.join(parts)} }}")
 
     def emit_struct_decl(self, decl) -> None:
-        """Struct Axiom -> Rust-объявление `struct` с теми же полями."""
+        """Struct Axiom -> Rust-объявление `struct` с теми же полями.
+
+        Если у доменного типа задан инвариант (`invariant <expr>`), эмитим
+        также конструктор `new`, который проверяет инвариант через `assert!`
+        и возвращает корректное значение — паритет рантайм-проверки с VM.
+        """
         fields = ", ".join(
             f"{f.name}: {self.rust_type(f.ty)}" for f in decl.fields)
         self.line(f"struct {decl.name} {{ {fields} }}")
+        invariant = getattr(decl, "invariant", None)
+        if invariant is not None:
+            params = ", ".join(
+                f"{f.name}: {self.rust_type(f.ty)}" for f in decl.fields)
+            self.line(f"impl {decl.name} {{")
+            self.indent += 1
+            self.line(f"fn new({params}) -> Self {{")
+            self.indent += 1
+            self.line(
+                f'assert!({self.expr(invariant)}, '
+                f'"инвариант типа {decl.name}");')
+            self.line(f"Self {{ {', '.join(f.name for f in decl.fields)} }}")
+            self.indent -= 1
+            self.line("}")
+            self.indent -= 1
+            self.line("}")
 
     # ---------------------------------------------------------------- program
     def emit_module(self, module, entry: str = "main") -> str:
@@ -228,6 +255,9 @@ class RustEmitter:
                 for variant in decl.variants:
                     self._variants[variant.name] = (
                         decl.name, len(variant.fields))
+            elif isinstance(decl, StructDecl) and \
+                    getattr(decl, "invariant", None) is not None:
+                self._struct_invariants[decl.name] = decl
         for decl in module.decls:
             if isinstance(decl, EnumDecl):
                 self.emit_enum_decl(decl)
@@ -532,6 +562,14 @@ class RustEmitter:
         if isinstance(node, StructLit):
             # Литерал доменного типа -> Rust-структурный литерал:
             # `Point { x: 1, y: 2 }` (синтаксис совпадает).
+            # Если у доменного типа задан инвариант, создаём значение через
+            # конструктор `new`, который проверяет инвариант через `assert!`
+            # при создании — паритет рантайм-проверки инварианта с VM.
+            decl = self._struct_invariants.get(node.name)
+            if decl is not None:
+                values = {name: value for name, value in node.fields}
+                args = [self.expr(values[f.name]) for f in decl.fields]
+                return f"{node.name}::new({', '.join(args)})"
             fields = ", ".join(
                 f"{name}: {self.expr(value)}" for name, value in node.fields)
             return f"{node.name} {{ {fields} }}"

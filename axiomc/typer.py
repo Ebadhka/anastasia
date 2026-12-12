@@ -5,8 +5,9 @@
   • совместимость объявлений let/var и присваиваний;
   • типы возврата функций;
   • аргументы и арность вызовов функций;
-  • минимальная система эффектов: функция, объявленная `effects: Pure`,
-    не может вызывать функции с не-Pure эффектами.
+  • система эффектов: множества эффектов композитны; множество эффектов
+    вызываемой функции должно входить в множество эффектов окружающей
+    функции (Pure — нейтральный элемент, разрешён всегда).
 
 Результат — список Diagnostic (строка, столбец, сообщение).
 Чекер не бросает исключений: все ошибки накапливаются.
@@ -125,10 +126,10 @@ class Typer:
         self.diagnostics: List[Diagnostic] = []
         # Имя функции → её объявление (для проверки вызовов).
         self.functions: dict = {}
-        # Имя функции → нормализованный эффект ("pure"/"io"/...).
+        # Имя функции → нормализованное множество эффектов.
         self.effects: dict = {}
-        # Эффект текущей проверяемой функции (None — вне функции).
-        self.current_effect: Optional[str] = None
+        # Множество эффектов текущей проверяемой функции (None — вне функции).
+        self.current_effect: Optional[frozenset] = None
         # Объявленный тип возврата текущей функции (None — без `->`).
         self.current_return_ty: Optional[TypeRef] = None
         # Таблица объявленных типов: имя -> EnumDecl | StructDecl.
@@ -174,8 +175,18 @@ class Typer:
 
     # -- функции -------------------------------------------------------------
 
-    def _norm_effect(self, eff: Optional[str]) -> str:
-        return (eff or "pure").strip().lower()
+    def _norm_effect(self, eff: Optional[str]) -> frozenset:
+        """Нормализовать объявление эффектов в множество (нижний регистр).
+
+        Поддерживает списки через запятую: ``"IO, State"`` → ``{"io",
+        "state"}``. Пустое объявление означает ``Pure`` — чистота по
+        умолчанию (docs/03, §5).
+        """
+        if not eff:
+            return frozenset({"pure"})
+        names = {name.strip().lower() for name in eff.split(",")}
+        names.discard("")
+        return frozenset(names or {"pure"})
 
     def _check_function(self, fn: Function) -> None:
         env: Dict[str, TypeRef] = {p.name: p.ty for p in fn.params}
@@ -517,13 +528,18 @@ class Typer:
                                 f"аргумент '{param.name}' функции "
                                 f"'{fn.name}': {fmt_type(at)} не "
                                 f"соответствует {param.ty}")
-            # Система эффектов: Pure не вызывает не-Pure.
-            if self.current_effect == "pure":
-                callee_eff = self.effects.get(fn.name, "pure")
-                if callee_eff != "pure":
-                    self._error(expr.span,
-                                f"чистая функция вызывает '{fn.name}' "
-                                f"с эффектом {callee_eff}")
+            # Система эффектов (docs §5.2): множество эффектов callee
+            # должно входить в множество эффектов окружающей функции.
+            # Pure — нейтральный элемент: pure ⊆ любое множество, а
+            # pure-вызов разрешён всегда.
+            callee_eff = self.effects.get(fn.name, frozenset({"pure"}))
+            current_eff = self.current_effect or frozenset({"pure"})
+            missing = callee_eff - frozenset({"pure"}) - current_eff
+            if missing:
+                names = ", ".join(sorted(missing))
+                self._error(expr.span,
+                            f"функция '{fn.name}' имеет эффект(ы) {names}, "
+                            f"но окружающая функция их не объявляет")
         else:
             self._check_expr(callee, env)
             for a in expr.args:

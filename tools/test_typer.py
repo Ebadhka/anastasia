@@ -151,6 +151,30 @@ CASES = [
      'module m\nfunc pure_add(a: Int, b: Int) -> Int { return a + b }\n'
      'func main() -> Int\n  effects: IO { return pure_add(1, 2) }',
      []),
+    # --- композиция эффектов (docs §5.2) ------------------------------------
+    ("объявленная, но не вызванная IO-функция не мешает",
+     'module m\nfunc read_input() -> Str\n  effects: IO\n{\n  return "x"\n}\n'
+     'func main() -> Int\n  effects: Pure\n{\n  return 0\n}',
+     []),  # read_input объявлена с IO, но нигде не вызывается
+    ("чистая функция вызывает IO — ошибка",
+     'module m\nfunc read_input() -> Str\n  effects: IO\n{\n  return "x"\n}\n'
+     'func main() -> Int\n  effects: Pure\n{\n  let s: Str = read_input()\n'
+     '  return 0\n}',
+     ["функция 'read_input' имеет эффект(ы) io, но окружающая функция их не объявляет"]),
+    ("IO внутри IO — композиция разрешена",
+     'module m\nfunc inner() -> Int\n  effects: IO\n{\n  return 1\n}\n'
+     'func outer() -> Int\n  effects: IO\n{\n  return inner()\n}\n'
+     'func main() -> Int\n  effects: IO\n{\n  return outer()\n}',
+     []),
+    ("чистая внутри IO — разрешена",
+     'module m\nfunc pure_add(a: Int, b: Int) -> Int { return a + b }\n'
+     'func main() -> Int\n  effects: IO\n{\n  return pure_add(1, 2)\n}',
+     []),
+    ("IO внутри чистых функций, вызванных из IO — разрешена",
+     'module m\nfunc a() -> Int\n  effects: IO\n{\n  return 1\n}\n'
+     'func b() -> Int\n  effects: Pure\n{\n  return 2\n}\n'
+     'func main() -> Int\n  effects: IO\n{\n  return a() + b()\n}',
+     []),
 ]
 
 

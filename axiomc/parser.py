@@ -142,8 +142,12 @@ class Parser:
             self.next()
             self.expect_punct(":")
             if kw == "effects":
-                tok = self.next()
-                effects = tok.text
+                # список эффектов через запятую: `effects: IO, State`
+                parts = [self.next().text]
+                while self.at("PUNCT", ","):
+                    self.next()
+                    parts.append(self.next().text)
+                effects = ", ".join(parts)
             else:
                 preds = self.parse_predicate_block()
                 if kw == "requires":

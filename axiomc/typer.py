@@ -154,6 +154,7 @@ class Typer:
                                 f"функция '{decl.name}' уже определена")
                 self.functions[decl.name] = decl
                 self.effects[decl.name] = self._norm_effect(decl.effects)
+                self._check_effect_declaration(decl)
             elif isinstance(decl, EnumDecl):
                 if decl.name in self.types:
                     self._error(decl.span,
@@ -192,6 +193,19 @@ class Typer:
         names = {name.strip().lower() for name in eff.split(",")}
         names.discard("")
         return frozenset(names or {"pure"})
+
+    def _check_effect_declaration(self, fn: "Function") -> None:
+        """Проверить объявление эффектов функции на неизвестные имена."""
+        if not fn.effects:
+            return
+        # Множество эффектов — docs/03-types-effects.md, §5.1.
+        known = {"pure", "io", "fallible", "concurrent", "state"}
+        for raw in fn.effects.split(","):
+            name = raw.strip()
+            if name and name.lower() not in known:
+                self._error(fn.span,
+                            f"неизвестный эффект '{name}' в объявлении "
+                            f"функции '{fn.name}'")
 
     def _check_function(self, fn: Function) -> None:
         env: Dict[str, TypeRef] = {p.name: p.ty for p in fn.params}

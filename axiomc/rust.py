@@ -71,6 +71,39 @@ _SHIMS = {
 # параметр как &str, поэтому на месте вызова передаём ссылку на данные).
 _SHIM_STR_ARGS = frozenset({"ord", "char_at"})
 
+# Методы, мутирующие получатель (в Rust — &mut self): для такого получателя
+# биндинг должен быть mut. Полный набор методов Axiom задан в VM
+# (axiomc/vm.py): len/get/to_str — только чтение, mut им не нужен.
+_MUTATING_METHODS = frozenset({"push", "pop"})
+
+
+def _function_mut_names(fn) -> frozenset:
+    """Имена, которым в Rust внутри функции требуется `mut`.
+
+    Имя попадает в множество, если где-то в функции (включая вложенные
+    блоки if/for/while) ему присваивается значение либо оно выступает
+    получателем мутирующего метода. Остальные `var`-переменные объявляются
+    immutable — это снимает предупреждения rustc об unused_mut.
+    """
+    assigned: set[str] = set()
+
+    def walk(value):
+        if dataclasses.is_dataclass(value):
+            if isinstance(value, Assign):
+                assigned.add(value.name)
+            elif isinstance(value, FieldAccess):
+                if (value.field in _MUTATING_METHODS
+                        and isinstance(value.obj, Name)):
+                    assigned.add(value.obj.name)
+            for field in dataclasses.fields(value):
+                walk(getattr(value, field.name, None))
+        elif isinstance(value, (list, tuple)):
+            for item in value:
+                walk(item)
+
+    walk(fn.body)
+    return frozenset(assigned)
+
 
 def _collect_used_builtins(module, names: frozenset) -> set:
     """Найти имена встроенных функций, используемые в модуле (вызовы)."""
@@ -140,6 +173,9 @@ class RustEmitter:
         # генерируется обёртка fn main(), а в модуле уже есть функция с таким
         # именем (её переименовываем, чтобы избежать конфликта определений).
         self._fn_renames: dict[str, str] = {}
+        # Имена переменных текущей функции, которым в Rust нужен mut
+        # (заполняется перед кодогенерацией каждой функции).
+        self._mut_names: frozenset = frozenset()
 
     # ---------------------------------------------------------------- helpers
     def line(self, text: str) -> None:
@@ -154,6 +190,10 @@ class RustEmitter:
         self.line("// Эмиттер всегда скобкизует выражения полностью; предупреждения")
         self.line("// о redundant parentheses снимаются этой директивой.")
         self.line("#![allow(unused_parens)]")
+        self.line("// В Axiom объявление переменной требует инициализатора, поэтому")
+        self.line("// бэкенд порождает let mut с мёртвым начальным значением, когда")
+        self.line("// переменная сразу перезаписывается. unused_assignments снят.")
+        self.line("#![allow(unused_assignments)]")
         self.line("")
         funcs = [d for d in module.decls if isinstance(d, Function)]
         entry_fn = next((f for f in funcs if f.name == entry), None)
@@ -201,6 +241,7 @@ class RustEmitter:
     # --------------------------------------------------------------- function
     def emit_function(self, fn) -> None:
         name = self._fn_renames.get(fn.name, fn.name)
+        self._mut_names = _function_mut_names(fn)
         params = ", ".join(f"{p.name}: {self.rust_type(p.ty)}" for p in fn.params)
         ret = self.rust_type(fn.return_ty)
         self.line(f"fn {name}({params}) -> {ret} {{")
@@ -226,6 +267,7 @@ class RustEmitter:
 
     def emit_main(self, fn) -> None:
         """Точка входа: функция main печатает результат."""
+        self._mut_names = _function_mut_names(fn)
         ret = self.rust_type(fn.return_ty)
         self.line("fn main() {")
         self.indent += 1
@@ -283,7 +325,11 @@ class RustEmitter:
     # ------------------------------------------------------------ statements
     def emit_stmt(self, stmt) -> None:
         if isinstance(stmt, Let):
-            keyword = "let mut" if stmt.mutable else "let"
+            # `var` объявляется mutable, но mut в Rust нужен только когда
+            # переменная реально присваивается (или мутится методом) —
+            # иначе rustc даёт предупреждение unused_mut.
+            needs_mut = stmt.mutable and stmt.name in self._mut_names
+            keyword = "let mut" if needs_mut else "let"
             self.line(
                 f"{keyword} {stmt.name}: {self.rust_type(stmt.ty)}"
                 f" = {self.expr(stmt.value)};"

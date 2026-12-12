@@ -60,12 +60,14 @@ OP/
 │   └── lexer.axiom            ← самодостаточный лексер на Axiom
 ├── tools/
 │   ├── run_tests.py           ← запуск всех тестов (tools/test_*.py)
-│   ├── dev_smoke.py           ← смоук лексера/парсера
-│   ├── typer_smoke.py         ← смоук статического чекера
-│   ├── dbg.py                 ← отладочный разбор модуля
+│   ├── test_cli.py            ← смоук CLI: check / run / rust
+│   ├── test_effect.py         ← тесты системы эффектов (typer)
+│   ├── test_emit_snapshot.py  ← golden-тесты кодогенерации (снимки Rust)
+│   ├── test_enums.py          ← enum/struct/Option/Result: VM vs Rust
 │   ├── test_rust_backend.py   ← сверка Rust-бэкенда с VM (+ строковая конкатенация)
 │   ├── test_ranges.py         ← тест диапазонов: VM vs Rust + чекер
 │   ├── test_indexing.py       ← тест индексации: VM vs Rust + чекер
+│   ├── test_option_match.py   ← матчинг Option: Some/None (VM)
 │   ├── test_selfhost_lexer.py ← VM-лексер vs эталонный axiomc.lexer
 │   ├── test_typer.py          ← тесты статического чекера
 │   └── test_vm_contracts.py   ← смоук рантайм-контрактов VM
@@ -90,13 +92,20 @@ OP/
   - [x] Лексер, парсер, AST (`axiomc/lexer.py`, `parser.py`, `ast.py`)
   - [x] Интерпретатор ядра — VM (`axiomc/vm.py`)
   - [x] Диапазоны `a..b` — включительные (парсер, VM, Rust `a..=b`, чекер)
-  - [x] Статическая проверка типов и эффектов (`axiomc/typer.py`)
+  - [x] enum/struct и паттерны `match` (парсер, VM, Rust-бэкенд, чекер)
+  - [x] Option/Result как встроенные enum-типы с юнит- и payload-вариантами
+  - [x] Статическая проверка типов и множеств эффектов (`axiomc/typer.py`)
   - [x] Трансляция в Rust (`axiomc/rust.py`), сверка с VM
   - [x] Рантайм-проверка контрактов и инвариантов циклов (VM)
+  - [x] CLI `run` / `rust` / `check` (`axiomc/cli.py`)
   - [~] Частичная самодостаточность — пример-лексер на Axiom (`examples/lexer.axiom`),
         семантика совпадает с эталонной (`tools/test_selfhost_lexer.py`)
   - [ ] Доказательственный верификатор смысловых предикатов
-- [ ] Фаза 3 — тулинг и examples
+- [~] Фаза 3 — тулинг и examples
+  - [x] Тесты: чекер, эффекты, VM-контракты, VM-vs-Rust (enum/Option/ranges/indexing)
+  - [x] Golden-тесты кодогенерации (`tools/test_emit_snapshot.py`, снимки в `tools/golden/`)
+  - [x] CI-прогон всех тестов (`.github/workflows/ci.yml`)
+  - [ ] Редакторская интеграция (диагностика с позициями)
 
 ---
 

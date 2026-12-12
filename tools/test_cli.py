@@ -45,7 +45,7 @@ def main() -> int:
         return 0
     with tempfile.TemporaryDirectory() as tmp:
         rs = Path(tmp) / "main.rs"
-        exe = Path(tmp) / "main.exe"
+        exe = Path(tmp) / ("main.exe" if sys.platform == "win32" else "main")
         proc = run_cli(["rust", str(DEMO), "-o", str(rs)])
         if proc.returncode != 0:
             print("FAIL: rust вернул", proc.returncode, proc.stdout, proc.stderr)

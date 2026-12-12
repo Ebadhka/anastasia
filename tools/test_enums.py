@@ -33,7 +33,7 @@ def vm_output(module) -> str:
 def rust_output(rust_src: str) -> str:
     with tempfile.TemporaryDirectory() as tmp:
         rs = Path(tmp) / "main.rs"
-        exe = Path(tmp) / "main.exe"
+        exe = Path(tmp) / ("main.exe" if sys.platform == "win32" else "main")
         rs.write_text(rust_src, encoding="utf-8")
         proc = subprocess.run(
             ["rustc", "-O", "-o", str(exe), str(rs)],

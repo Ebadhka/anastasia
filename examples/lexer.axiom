@@ -24,7 +24,7 @@ func tokenize(source: Str) -> Vec<Vec<Str>>
     var line: Int = 1
     var col: Int = 1
     var c: Str = ""
-    while i < n
+    while i < n invariant i >= 0
     {
         c = char_at(source, i)
         if c == " " or c == "\t" or c == "\r"
@@ -36,7 +36,7 @@ func tokenize(source: Str) -> Vec<Vec<Str>>
         {
             // Комментарий: до конца строки, сам перевод строки не съедаем.
             var stop: Bool = false
-            while i < n and stop == false
+            while i < n and stop == false invariant i >= 0
             {
                 if char_at(source, i) == "\n"
                 {
@@ -54,7 +54,7 @@ func tokenize(source: Str) -> Vec<Vec<Str>>
             var nl_line: Int = line
             var nl_col: Int = col
             var stop: Bool = false
-            while i < n and stop == false
+            while i < n and stop == false invariant i >= 0
             {
                 if char_at(source, i) == "\n"
                 {
@@ -79,7 +79,7 @@ func tokenize(source: Str) -> Vec<Vec<Str>>
                 col = col + 1
                 var buf: Str = ""
                 var closed: Bool = false
-                while i < n and closed == false
+                while i < n and closed == false invariant i >= 0
                 {
                     var ch: Str = char_at(source, i)
                     if ch == "\""
@@ -133,7 +133,7 @@ func tokenize(source: Str) -> Vec<Vec<Str>>
             {
                 var buf: Str = ""
                 var done: Bool = false
-                while i < n and done == false
+                while i < n and done == false invariant i >= 0
                 {
                     var d: Str = char_at(source, i)
                     if is_digit(d) or (d == "." and char_at(source, i + 1) != ".")
@@ -153,7 +153,7 @@ func tokenize(source: Str) -> Vec<Vec<Str>>
             {
                 var buf: Str = ""
                 var done: Bool = false
-                while i < n and done == false
+                while i < n and done == false invariant i >= 0
                 {
                     var w: Str = char_at(source, i)
                     if is_alnum(w) or w == "_"

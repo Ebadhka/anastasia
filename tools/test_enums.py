@@ -181,7 +181,7 @@ func find_first(xs: Vec<Int>) -> Option<Int>
 {
     let n: Int = xs.len()
     var i: Int = 0
-    while i < n {
+    while i < n invariant i >= 0 {
         if xs[i] > 0 {
             return Some(xs[i])
         }

@@ -99,6 +99,7 @@ OP/
   - [x] Рантайм-проверка контрактов: requires/ensures, инварианты циклов и типов (VM)
   - [x] Мутабельность привязок (`let`/`var`/параметры) и `old(...)` в ensures
         (тайпер, VM, Rust-бэкенд)
+  - [x] Обязательный инвариант цикла `while` (тайпер, docs 02 §9)
   - [x] CLI `run` / `rust` / `check` (`axiomc/cli.py`)
   - [~] Частичная самодостаточность — пример-лексер на Axiom (`examples/lexer.axiom`),
         семантика совпадает с эталонной (`tools/test_selfhost_lexer.py`)

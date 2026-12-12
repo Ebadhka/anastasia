@@ -122,8 +122,12 @@ CASES = [
      'module m\nfunc main() -> Int { if 1 { return 0 }\nreturn 1 }',
      ["условие if: ожидался Bool, получен Int"]),
     ("условие while не-Bool",
-     'module m\nfunc main() -> Int { while "a" { return 0 }\nreturn 1 }',
+     'module m\nfunc main() -> Int { while "a" invariant true { return 0 }\nreturn 1 }',
      ["условие while: ожидался Bool, получен Str"]),
+    # docs/02-syntax.md §9: while обязан иметь явный инвариант.
+    ("while без инварианта — ошибка",
+     'module m\nfunc main() -> Int { while false { return 0 }\nreturn 1 }',
+     ["цикл while: требуется явный invariant"]),
     ("унарный минус не на числе",
      'module m\nfunc main() -> Str { return -"a" }',
      ["операнд унарного '-': ожидалось число, получен Str"]),

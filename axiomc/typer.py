@@ -7,6 +7,7 @@
   • типы возврата функций;
   • аргументы и арность вызовов функций;
   • `old(<expr>)` — только в ensures, типизируется в окружении без `result`;
+  • `while` требует явный `invariant` (docs/02 §9);
   • система эффектов: множества эффектов композитны; множество эффектов
     вызываемой функции должно входить в множество эффектов окружающей
     функции (Pure — нейтральный элемент, разрешён всегда).
@@ -337,6 +338,11 @@ class Typer:
             if stmt.invariant is not None:
                 self._check_bool(self._check_expr(stmt.invariant, env),
                                  stmt.span, "invariant")
+            else:
+                # docs/02-syntax.md §9: while требует явный инвариант —
+                # иначе цикл считается ненадёжным (P4).
+                self._error(stmt.span,
+                            "цикл while: требуется явный invariant")
             for s in stmt.body:
                 self._check_stmt(s, env)
         elif isinstance(stmt, ExprStmt):

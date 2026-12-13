@@ -363,6 +363,35 @@ def _cyclic_functions(module) -> set:
     return cyclic
 
 
+def _induction_reason(module, fn):
+    """Почему индукционная рамка (B21) не применима к `fn`; None — применима.
+
+    Рамка работает только для само-рекурсии: SCC-узел fn должен быть ровно
+    {fn.name} (иначе f→g→f — взаимная рекурсия, нужна совместно убывающая
+    мера — B22), и `measure` обязана быть аннотирована.
+    """
+    name = getattr(fn, "name", None)
+    if name not in _cyclic_functions(module):
+        return None
+    if getattr(fn, "measure", None) is None:
+        return (f"рекурсивная функция {name!r}: требуется индукция "
+                "(цикл в графе вызовов; measure не задана)")
+    graph = _function_calls(module)
+    stack = [callee for callee in graph.get(name, ()) if callee != name]
+    seen = set()
+    while stack:
+        current = stack.pop()
+        if current == name:
+            return (f"рекурсивная функция {name!r}: взаимная рекурсия "
+                    "(цикл в графе вызовов через другие функции; "
+                    "нужна совместно убывающая мера)")
+        if current in seen:
+            continue
+        seen.add(current)
+        stack.extend(graph.get(current, ()))
+    return None
+
+
 def _bind_params(fn, structs) -> dict:
     """Пред-состояние: параметры-скаляры — свободные переменные, записи —
     `_Struct` со свободными атомами `name$field` (значения на входе)."""
@@ -392,6 +421,11 @@ class _CallContext:
         self.tainted = set()                  # ref записей, изменённых вызовом
         self.div_cache = {}                   # ключ (числитель, k) -> (q, axiom)
         self.mod_cache = {}                   # ключ -> аксиома диапазона остатка
+        # Индукция (B21): имя функции с measure и её пред-состояние параметров.
+        # Заполняется только для индуктивно проверяемой функции; иначе None.
+        self.inductive_fn: str = None
+        self.inductive_measure = None
+        self.inductive_params = {}
 
     def fresh_value(self, ty, base: str):
         """Свежее значение объявленного типа `ty` (атомы/поля-атомы)."""
@@ -681,6 +715,20 @@ class _Lin:
         if name in ctx.expanding:
             raise UnsupportedError(
                 f"рекурсивный контракт вызова {name!r}")
+        # B21: само-вызов функции с measure законен, если мера строго убывает
+        # в точке этого вызова — рамка индукции по мере (см. plans/B21).
+        inductive = (name == ctx.inductive_fn
+                     and ctx.inductive_measure is not None)
+        if inductive:
+            callee_lin = _Lin(pre_env, pre_env, ctx)
+            frame_lin = _Lin(ctx.inductive_params, ctx.inductive_params, ctx)
+            goal = cmp_formula(
+                "<",
+                callee_lin.lin(ctx.inductive_measure),   # m(a) — при аргументах вызова
+                frame_lin.lin(ctx.inductive_measure),    # m(p) — при параметрах кадра
+            )
+            ctx.obligations.append(
+                (list(ctx.facts), goal, f"вызов {name}(): убывание меры"))
         ctx.expanding.add(name)
         try:
             # requires — обязательство в текущем состоянии вызывающего.
@@ -1017,13 +1065,20 @@ def obligation_of(fn, module=None) -> dict:
         `ctx` — _CallContext (факты и обязательства вызовов).
 
     Бросает `UnsupportedError`, если что-то вне разрешимого фрагмента.
-    Рекурсивная функция (цикл в графе вызовов) — тоже вне фрагмента:
-    предполагать её контракт при проверке тела циклично и незвучно.
+    Рекурсивная функция (цикл в графе вызовов) без аннотации `measure` —
+    тоже вне фрагмента: предполагать её контракт при проверке тела циклично
+    и незвучно. С `measure` — индукционная рамка (B21): само-вызовы f
+    законны при строго убывающей мере, неотрицательность меры — отдельная
+    FM-цель.
     """
-    if getattr(fn, "name", None) in _cyclic_functions(module):
-        raise UnsupportedError(
-            f"рекурсивная функция {getattr(fn, 'name', '?')!r}: "
-            "требуется индукция (цикл в графе вызовов)")
+    name = getattr(fn, "name", None)
+    measure = getattr(fn, "measure", None)
+    reason = _induction_reason(module, fn)
+    if reason is not None:
+        raise UnsupportedError(reason)
+    # Рамка индукции — только для само-рекурсивных функций с measure;
+    # measure у не-рекурсивных функций игнорируется (аннотация убывания).
+    inductive = name in _cyclic_functions(module) and measure is not None
     contracts = _module_contracts(module)
     structs = _module_structs(module)
     params = _bind_params(fn, structs)
@@ -1047,6 +1102,16 @@ def obligation_of(fn, module=None) -> dict:
     hyps.extend(req_ctx.facts)
     ctx = _CallContext(contracts, structs)
     ctx.facts = list(hyps)
+    if inductive:
+        # Рамка индукции (B21): measure-аннотация и цель
+        # неотрицательности — отдельная FM-цель среди обязательств.
+        ctx.inductive_fn = name
+        ctx.inductive_measure = measure
+        ctx.inductive_params = params
+        parser = _Lin(params, params, ctx)
+        goal = cmp_formula(">=", parser.lin(measure), Lin.const(0))
+        ctx.obligations.append(
+            (list(hyps), goal, "неотрицательность меры"))
     walker = _BodyWalker(params, ctx)
     walker.walk(fn.body)
     return {"hyps": hyps, "walker": walker, "fn": fn, "ctx": ctx}
@@ -1060,13 +1125,9 @@ def verify_function(module, fn) -> ProofResult:
     """
     name = getattr(fn, "name", "?")
     span = tuple(getattr(fn, "span", ()) or ())
-    if name in _cyclic_functions(module):
-        return ProofResult(
-            name, False,
-            "рекурсивная функция: требуется индукция "
-            "(цикл в графе вызовов; контракты рекурсии не предполагаются)",
-            span,
-        )
+    reason = _induction_reason(module, fn)
+    if reason is not None:
+        return ProofResult(name, False, reason, span)
     try:
         obl = obligation_of(fn, module)
         walker = obl["walker"]

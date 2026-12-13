@@ -631,6 +631,50 @@ func fact(n: Int) -> Int
 }
 """
 
+RECURSIVE_MEASURED = """
+module t_recursive_measured
+
+func fact(n: Int) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: result >= 0
+  measure: n
+{
+    if n == 0 {
+        return 1
+    }
+    return n + fact(n - 1)
+}
+"""
+
+RECURSIVE_NO_MEASURE = """
+module t_recursive_no_measure
+
+func fact(n: Int) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: result >= 0
+{
+    if n == 0 {
+        return 1
+    }
+    return n + fact(n - 1)
+}
+"""
+
+RECURSIVE_BAD_MEASURE = """
+module t_recursive_bad_measure
+
+func f(n: Int) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: result >= 0
+  measure: 0
+{
+    return f(n + 1)
+}
+"""
+
 RECURSIVE_MUTUAL = """
 module t_recursive_mutual
 
@@ -998,6 +1042,31 @@ def test_mutual_recursive_unknown():
     print("verifier: mutual recursive unknown ok")
 
 
+def test_recursive_measured_proven():
+    # Рекурсия с measure: само-вызов законен при убывании меры,
+    # неотрицательность меры — отдельная FM-цель (B21.2).
+    mod, fn = _fn(RECURSIVE_MEASURED, "fact")
+    r = verify_function(mod, fn)
+    assert r.proven, r
+    print("verifier: recursive measured proven ok")
+
+
+def test_recursive_no_measure_unknown():
+    # Рекурсия без measure — прежний честный unknown (B20).
+    mod, fn = _fn(RECURSIVE_NO_MEASURE, "fact")
+    r = verify_function(mod, fn)
+    assert not r.proven and "measure" in r.obligation, r.obligation
+    print("verifier: recursive no measure unknown ok")
+
+
+def test_recursive_bad_measure_unknown():
+    # Мера не убывает в точке вызова — индукционная рамка не срабатывает.
+    mod, fn = _fn(RECURSIVE_BAD_MEASURE, "f")
+    r = verify_function(mod, fn)
+    assert not r.proven and "убывание меры" in r.obligation, r.obligation
+    print("verifier: recursive bad measure unknown ok")
+
+
 def main():
     test_simple_proven()
     test_simple_unknown()
@@ -1033,6 +1102,9 @@ def main():
     test_demo_module()
     test_recursive_unknown()
     test_mutual_recursive_unknown()
+    test_recursive_measured_proven()
+    test_recursive_no_measure_unknown()
+    test_recursive_bad_measure_unknown()
     print("ALL OK")
 
 

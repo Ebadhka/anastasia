@@ -616,6 +616,47 @@ func bad(n: Int) -> Int
 }
 """
 
+RECURSIVE_SELF = """
+module t_recursive_self
+
+func fact(n: Int) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: result >= 0
+{
+    if n == 0 {
+        return 1
+    }
+    return n + fact(n - 1)
+}
+"""
+
+RECURSIVE_MUTUAL = """
+module t_recursive_mutual
+
+func even(n: Int) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: result >= 0
+{
+    if n == 0 {
+        return 0
+    }
+    return odd(n - 1)
+}
+
+func odd(n: Int) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: result >= 0
+{
+    if n == 0 {
+        return 0
+    }
+    return even(n - 1)
+}
+"""
+
 IF_IN_LOOP = """
 module t_if_in_loop
 
@@ -938,6 +979,25 @@ def test_demo_module():
     print("verifier: demo module ok")
 
 
+def test_recursive_unknown():
+    # Рекурсивный вызов не раскрывается циклически: честный unknown.
+    mod, fn = _fn(RECURSIVE_SELF, "fact")
+    r = verify_function(mod, fn)
+    assert not r.proven, r
+    assert "рекурсивная" in r.obligation, r.obligation
+    print("verifier: recursive unknown ok")
+
+
+def test_mutual_recursive_unknown():
+    mod = _module(RECURSIVE_MUTUAL)
+    fns = {d.name: d for d in mod.decls if isinstance(d, Function)}
+    for name in ("even", "odd"):
+        r = verify_function(mod, fns[name])
+        assert not r.proven, r
+        assert "рекурсивная" in r.obligation, r.obligation
+    print("verifier: mutual recursive unknown ok")
+
+
 def main():
     test_simple_proven()
     test_simple_unknown()
@@ -971,6 +1031,8 @@ def main():
     test_if_in_loop_unsupported()
     test_call_in_ensures_checked()
     test_demo_module()
+    test_recursive_unknown()
+    test_mutual_recursive_unknown()
     print("ALL OK")
 
 

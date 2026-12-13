@@ -319,6 +319,50 @@ def _module_structs(module) -> dict:
     return structs
 
 
+def _function_calls(module) -> dict:
+    """name -> множество имён функций, вызываемых из тела и `ensures`."""
+    graph = {}
+    if module is None:
+        return graph
+    for decl in module.decls:
+        if not isinstance(decl, Function):
+            continue
+        targets = set()
+        for callee, _args in _iter_calls_stmt(decl.body):
+            targets.add(callee)
+        for ens in decl.ensures:
+            for callee, _args in _iter_calls_expr(ens):
+                targets.add(callee)
+        graph[decl.name] = targets
+    return graph
+
+
+def _cyclic_functions(module) -> set:
+    """Функции, которые могут вызвать сами себя (прямо или косвенно).
+
+    Контракт такой функции нельзя предполагать при проверке её собственного
+    тела — это циклично и незвучно. Линейный фрагмент оставляет их с честным
+    `unknown`; индукция по рекурсии требует вторые-порядковых квантификаторов,
+    которых у текущего prover'а (Фурье–Моцкин над ℚ) нет.
+    """
+    graph = _function_calls(module)
+    cyclic = set()
+    for name in graph:
+        # DFS от непосредственных вызовов: возврат к `name` — цикл через `name`.
+        stack = list(graph[name])
+        seen = set()
+        while stack:
+            target = stack.pop()
+            if target == name:
+                cyclic.add(name)
+                break
+            if target in seen:
+                continue
+            seen.add(target)
+            stack.extend(graph.get(target, ()))
+    return cyclic
+
+
 def _bind_params(fn, structs) -> dict:
     """Пред-состояние: параметры-скаляры — свободные переменные, записи —
     `_Struct` со свободными атомами `name$field` (значения на входе)."""
@@ -973,7 +1017,13 @@ def obligation_of(fn, module=None) -> dict:
         `ctx` — _CallContext (факты и обязательства вызовов).
 
     Бросает `UnsupportedError`, если что-то вне разрешимого фрагмента.
+    Рекурсивная функция (цикл в графе вызовов) — тоже вне фрагмента:
+    предполагать её контракт при проверке тела циклично и незвучно.
     """
+    if getattr(fn, "name", None) in _cyclic_functions(module):
+        raise UnsupportedError(
+            f"рекурсивная функция {getattr(fn, 'name', '?')!r}: "
+            "требуется индукция (цикл в графе вызовов)")
     contracts = _module_contracts(module)
     structs = _module_structs(module)
     params = _bind_params(fn, structs)
@@ -1010,6 +1060,13 @@ def verify_function(module, fn) -> ProofResult:
     """
     name = getattr(fn, "name", "?")
     span = tuple(getattr(fn, "span", ()) or ())
+    if name in _cyclic_functions(module):
+        return ProofResult(
+            name, False,
+            "рекурсивная функция: требуется индукция "
+            "(цикл в графе вызовов; контракты рекурсии не предполагаются)",
+            span,
+        )
     try:
         obl = obligation_of(fn, module)
         walker = obl["walker"]

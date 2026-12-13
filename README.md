@@ -143,6 +143,9 @@ OP/
   - [x] Ветвление `if`/`else` (path-sensitivity): каждая ветвь — путь
         исполнения со своими фактами, проверяются оба `ensures`
         (`axiomc/verifier.py`)
+  - [x] Рекурсия: детекция циклов графа вызовов; рекурсивные (прямые и
+        взаимные) функции — честный `unknown`, контракты рекурсии не
+        предполагаются циклично (`axiomc/verifier.py`)
 - [x] Фаза 3 — тулинг и examples
   - [x] Тесты: чекер, эффекты, VM-контракты, VM-vs-Rust (enum/Option/ranges/indexing/invariants)
   - [x] Golden-тесты кодогенерации (`tools/test_emit_snapshot.py`, снимки в `tools/golden/`)

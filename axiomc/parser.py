@@ -158,8 +158,9 @@ class Parser:
         effects = None
         requires = []
         ensures = []
+        measure = None
         self.skip_newlines()
-        while self.at_kw("effects", "requires", "ensures"):
+        while self.at_kw("effects", "requires", "ensures", "measure"):
             kw = self.peek().text
             self.next()
             self.expect_punct(":")
@@ -170,6 +171,8 @@ class Parser:
                     self.next()
                     parts.append(self.next().text)
                 effects = ", ".join(parts)
+            elif kw == "measure":
+                measure = self.parse_expr()
             else:
                 preds = self.parse_predicate_block()
                 if kw == "requires":
@@ -185,6 +188,7 @@ class Parser:
             effects=effects,
             requires=requires,
             ensures=ensures,
+            measure=measure,
             body=body,
         )
         fn.span = (func_tok.line, func_tok.col)
@@ -205,7 +209,7 @@ class Parser:
             # если следующее — начало секции/блока/конец, выходим
             t = self.peek()
             if t.kind == "EOF" or t.kind == "KW" and t.text in (
-                "effects", "requires", "ensures"
+                "effects", "requires", "ensures", "measure"
             ) or (t.kind == "PUNCT" and t.text == "{"):
                 break
             preds.append(self.parse_expr())

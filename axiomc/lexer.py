@@ -29,6 +29,7 @@ KEYWORDS = {
     "effects": "effects",
     "requires": "requires",
     "ensures": "ensures",
+    "measure": "measure",
     "true": "true",
     "false": "false",
     "as": "as",

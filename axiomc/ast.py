@@ -308,6 +308,7 @@ class Function:
     effects: Optional[str] = None        # "Pure" / "IO" / ...
     requires: List[Expr] = field(default_factory=list)
     ensures: List[Expr] = field(default_factory=list)
+    measure: Optional[Expr] = None       # убывающая мера рекурсии (B21)
     body: List[object] = field(default_factory=list)
     span: tuple = ()                     # (line, col) — для диагностики
 

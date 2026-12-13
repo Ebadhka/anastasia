@@ -184,6 +184,117 @@ func stale(n: Int) -> Int
 }
 """
 
+CALL_OK = """
+module t_call_ok
+
+func pos(n: Int) -> Int
+  effects: Pure
+  requires: n > 0
+  ensures: result > 0
+{
+    return n
+}
+
+func caller_ok(n: Int) -> Int
+  effects: Pure
+  requires: n > 0
+  ensures: result > 0
+{
+    return pos(n)
+}
+"""
+
+CALL_FAIL = """
+module t_call_fail
+
+func pos2(n: Int) -> Int
+  effects: Pure
+  requires: n > 0
+  ensures: result > 0
+{
+    return n
+}
+
+func caller_bad(n: Int) -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return pos2(n)
+}
+"""
+
+CALL_FACT = """
+module t_call_fact
+
+func ident(n: Int) -> Int
+  effects: Pure
+  requires: true
+  ensures: result == n
+{
+    return n
+}
+
+func use(n: Int) -> Int
+  effects: Pure
+  requires: true
+  ensures: result == n
+{
+    return ident(n)
+}
+"""
+
+CALL_BUMP = """
+module t_call_bump
+
+func bump(x: Int) -> Int
+  effects: Pure
+  requires: true
+  ensures: x == old(x) + 1 and result == x
+{
+    x = x + 1
+    return x
+}
+
+func caller(x: Int) -> Int
+  effects: Pure
+  requires: true
+  ensures: result == x + 1
+{
+    return bump(x)
+}
+"""
+
+STMT_CALL = """
+module t_stmt_call
+
+func pos3(n: Int) -> Int
+  effects: Pure
+  requires: n > 0
+  ensures: true
+{
+    return n
+}
+
+func stmt_ok(n: Int) -> Int
+  effects: Pure
+  requires: n > 0
+  ensures: true
+{
+    pos3(n)
+    return 0
+}
+
+func stmt_bad(n: Int) -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    pos3(n)
+    return 0
+}
+"""
+
 
 def test_simple_proven():
     mod, fn = _fn(NONNEG, "nonneg")
@@ -261,14 +372,55 @@ def test_stale_exit_fact():
     print("verifier: stale exit fact unknown ok")
 
 
+def test_call_requires_ok():
+    mod, fn = _fn(CALL_OK, "caller_ok")
+    assert verify_function(mod, fn).proven
+    mod, fn = _fn(CALL_OK, "pos")
+    assert verify_function(mod, fn).proven
+    print("verifier: call requires proven ok")
+
+
+def test_call_requires_fail():
+    mod, fn = _fn(CALL_FAIL, "caller_bad")
+    r = verify_function(mod, fn)
+    assert not r.proven and "requires" in r.obligation, r
+    assert "pos2" in r.obligation, r
+    print("verifier: call requires unknown ok")
+
+
+def test_call_ensures_fact():
+    mod, fn = _fn(CALL_FACT, "use")
+    assert verify_function(mod, fn).proven
+    print("verifier: call ensures fact ok")
+
+
+def test_call_reassigned_param_old():
+    # bump переприсваивает x: на месте вызова result == old(x) + 1,
+    # т.е. возвращаемое значение на 1 больше аргумента.
+    mod = _module(CALL_BUMP)
+    fns = {d.name: d for d in mod.decls if isinstance(d, Function)}
+    assert verify_function(mod, fns["bump"]).proven
+    assert verify_function(mod, fns["caller"]).proven
+    print("verifier: call old()/reassigned param ok")
+
+
+def test_stmt_call():
+    mod = _module(STMT_CALL)
+    fns = {d.name: d for d in mod.decls if isinstance(d, Function)}
+    assert verify_function(mod, fns["stmt_ok"]).proven
+    r = verify_function(mod, fns["stmt_bad"])
+    assert not r.proven and "вызов pos3" in r.obligation, r
+    print("verifier: statement call ok")
+
+
 def test_demo_module():
-    # demo.axiom: add доказуем (result == a + b), fact — нелинейное
-    # умножение в теле (unknown), main — вызовы (unknown).
+    # demo.axiom: add и main доказуемы (main — через контракты add/fact),
+    # fact — нелинейное умножение в теле (unknown).
     mod = load(ROOT / "examples" / "demo.axiom")
     results = {r.fn_name: r for r in verify_module(mod)}
     assert results["add"].proven, results["add"]
+    assert results["main"].proven, results["main"]
     assert not results["fact"].proven, results["fact"]
-    assert not results["main"].proven, results["main"]
     print("verifier: demo module ok")
 
 
@@ -283,6 +435,11 @@ def main():
     test_two_loops()
     test_stale_exit_fact()
     test_unsupported()
+    test_call_requires_ok()
+    test_call_requires_fail()
+    test_call_ensures_fact()
+    test_call_reassigned_param_old()
+    test_stmt_call()
     test_demo_module()
     print("ALL OK")
 

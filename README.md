@@ -129,6 +129,9 @@ OP/
   - [x] Доказательственный верификатор смысловых предикатов
         (`axiomc/verifier.py`, CLI `verify`: requires/ensures, result/old,
         инварианты циклов; линейная арифметика + Фурье–Моцкин)
+  - [x] Вызовы функций с контрактами: `requires` на местах вызова и
+        факты `ensures` о результате (модульное доказательство,
+        `axiomc/verifier.py`)
 - [x] Фаза 3 — тулинг и examples
   - [x] Тесты: чекер, эффекты, VM-контракты, VM-vs-Rust (enum/Option/ranges/indexing/invariants)
   - [x] Golden-тесты кодогенерации (`tools/test_emit_snapshot.py`, снимки в `tools/golden/`)

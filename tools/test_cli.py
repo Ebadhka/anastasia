@@ -50,6 +50,9 @@ def main() -> int:
     if "proven  add" not in proc.stdout or "unknown fact" not in proc.stdout:
         print("FAIL: verify demo неверный вывод:", proc.stdout)
         return 1
+    if "proven  main" not in proc.stdout:
+        print("FAIL: main должен быть доказан через контракты:", proc.stdout)
+        return 1
     print("PASS: verify demo")
     proven_src = """
 module t_verify_ok

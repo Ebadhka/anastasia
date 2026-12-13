@@ -93,6 +93,7 @@ def test_cli_verify_json():
     assert all(i["severity"] == "warning" for i in items), items
     assert any(i["message"].startswith("fact:") for i in items), items
     assert not any(i["message"].startswith("add:") for i in items), items
+    assert not any(i["message"].startswith("main:") for i in items), items
     print(f"diagnostics: verify --json ok ({len(items)} warnings)")
 
 

@@ -1,7 +1,8 @@
-"""Верификатор обязательств функций (B13.2, docs/05 §6, слой 3).
+"""Верификатор обязательств функций (B13.2/B15, docs/05 §6, слой 3).
 
 Связывает разобранное AST (обязательства `requires` / `ensures`,
-инварианты циклов) с ядром линейной арифметики `axiomc/prover.py`:
+инварианты циклов, контракты вызываемых функций) с ядром линейной
+арифметики `axiomc/prover.py`:
 
 * `requires` функции — гипотезы Γ (в пред-состоянии: имена параметров);
 * `ensures` — цели G (в пост-состоянии) с подстановкой `result`
@@ -9,11 +10,15 @@
 * `old(x)` — значение выражения на входе в функцию (для имён,
   переопределённых в теле, пред- и пост-состояния различаются);
 * `while ... invariant I` — обязательство сохранности
-  I ∧ cond ⇒ I′, где I′ — I с подстановкой выражений тела одного витка.
+  I ∧ cond ⇒ I′, где I′ — I с подстановкой выражений тела одного витка;
+* вызов `f(a1..ak)` — обязательство `requires(f)[p_i := a_i]` в текущем
+  состоянии + факты `ensures(f)` о результате (модульное допущение:
+  контракты вызываемых считаются выполненными; итог по модулю —
+  конъюнкция по всем функциям).
 
-Всё, что выходит за разрешимый фрагмент (вызовы, индексация, строки,
-дробные числа), верификатор честно объявляет `unknown`: он звукен,
-но не полон.
+Всё, что выходит за разрешимый фрагмент (нелинейность, индексация,
+строки, дробные числа), верификатор честно объявляет `unknown`: он
+звукен, но не полон.
 
 API:
     verify_function(module, fn) -> ProofResult
@@ -25,8 +30,9 @@ from dataclasses import dataclass
 from typing import List
 
 from .ast import (
-    BinOp, UnaryOp, Name, Literal, Paren, Old,
+    BinOp, UnaryOp, Name, Literal, Paren, Old, Call,
     Let, Assign, Return, If, While, For, ExprStmt,
+    FieldAccess, Index, VecLit, StructLit,
     Function,
 )
 from .prover import (
@@ -49,23 +55,76 @@ class ProofResult:
 
 
 # ---------------------------------------------------------------------------
+# Контракты модуля (для вызовов)
+# ---------------------------------------------------------------------------
+
+def _assigned_param_names(fn) -> set:
+    """Имена параметров, переприсвоенные в теле функции."""
+    names = set()
+
+    def walk(stmts):
+        for st in stmts:
+            if isinstance(st, Assign):
+                names.add(st.name)
+            elif isinstance(st, If):
+                walk(st.then_branch)
+                walk(st.else_branch)
+            elif isinstance(st, (While, For)):
+                walk(st.body)
+
+    walk(fn.body)
+    return names & {p.name for p in fn.params}
+
+
+def _module_contracts(module) -> dict:
+    """name -> {params, requires, ensures, reassigned} по всем функциям."""
+    contracts = {}
+    if module is None:
+        return contracts
+    for decl in module.decls:
+        if not isinstance(decl, Function):
+            continue
+        contracts[decl.name] = {
+            "params": [p.name for p in decl.params],
+            "requires": list(decl.requires),
+            "ensures": list(decl.ensures),
+            "reassigned": _assigned_param_names(decl),
+        }
+    return contracts
+
+
+class _CallContext:
+    """Состояние модульной проверки: контракты, факты, обязательства."""
+
+    def __init__(self, contracts):
+        self.contracts = contracts
+        self.facts: List[Formula] = []        # накопленные гипотезы
+        self.obligations = []                 # (снимок фактов, цель, метка)
+        self.fresh = 0
+        self.expanding = set()                # защита от рекурсии контрактов
+
+    def atom(self, base: str) -> Lin:
+        """Свежий свободный атом для результата вызова/выхода параметра."""
+        self.fresh += 1
+        return Lin.var(f"{base}$c{self.fresh}")
+
+
+# ---------------------------------------------------------------------------
 # Подстановка: AST-выражение -> линейная форма / Formula
 # ---------------------------------------------------------------------------
 
 class _Lin:
     """Парсер линейных форм из AST поверх подстановочного окружения.
 
-    `env` — отображение имя -> Lin (текущее состояние);
-    `pre` — отображение имя -> Lin (пред-состояние; для `old(...)`).
-
-    Поддержка: имя, целочисленный литерал, скобки, унарный минус,
-    `+`/`-`, умножение на константу, `old(<expr>)`. Остальное —
-    `UnsupportedError` (верификатор звукен, но не полон).
+    `env` — имя -> Lin (текущее состояние); `pre` — пред-состояние
+    (для `old(...)`); `ctx` — контекст контрактов (для вызовов; None —
+    вызовы вне фрагмента). Остальное — `UnsupportedError`.
     """
 
-    def __init__(self, env, pre):
+    def __init__(self, env, pre, ctx=None):
         self.env = env
         self.pre = pre
+        self.ctx = ctx
 
     def lin(self, expr) -> Lin:
         kind = type(expr).__name__
@@ -87,6 +146,8 @@ class _Lin:
         if kind == "Old":
             # old(<expr>) — значение выражения на входе в функцию.
             return self._in_pre(expr.inner)
+        if kind == "Call":
+            return self._call(expr)
         if kind == "UnaryOp":
             if expr.op == "-":
                 return self.lin(expr.operand).negated()
@@ -116,6 +177,46 @@ class _Lin:
             return self.lin(expr)
         finally:
             self.env = saved
+
+    def _call(self, call) -> Lin:
+        """Вызов f(args): обязательство requires + факты ensures."""
+        ctx = self.ctx
+        if ctx is None:
+            raise UnsupportedError("вызов функции вне контекста контрактов")
+        if not isinstance(call.callee, Name):
+            raise UnsupportedError("вызов не по имени функции")
+        name = call.callee.name
+        contract = ctx.contracts.get(name)
+        if contract is None:
+            raise UnsupportedError(
+                f"нет контракта вызываемой функции {name!r}")
+        if len(call.args) != len(contract["params"]):
+            raise UnsupportedError(f"вызов {name}: несовпадение арности")
+        arg_lins = [self.lin(a) for a in call.args]
+        pre_env = dict(zip(contract["params"], arg_lins))
+        post_env = {}
+        for p, a in zip(contract["params"], arg_lins):
+            post_env[p] = ctx.atom(p) if p in contract["reassigned"] else a
+        atom = ctx.atom(name)
+        post_env["result"] = atom
+        if name in ctx.expanding:
+            raise UnsupportedError(
+                f"рекурсивный контракт вызова {name!r}")
+        ctx.expanding.add(name)
+        try:
+            # requires — обязательство в текущем состоянии вызывающего.
+            req_parser = _Bool(_Lin(pre_env, pre_env, ctx))
+            for req in contract["requires"]:
+                goal = req_parser.boolean(req)
+                ctx.obligations.append(
+                    (list(ctx.facts), goal, f"вызов {name}(): requires"))
+            # ensures — факты о результате (модульное допущение).
+            ens_parser = _Bool(_Lin(post_env, pre_env, ctx))
+            for ens in contract["ensures"]:
+                ctx.facts.append(ens_parser.boolean(ens))
+        finally:
+            ctx.expanding.discard(name)
+        return atom
 
 
 class _Bool:
@@ -181,7 +282,7 @@ def _subst_lin(l: Lin, env) -> Lin:
 # ---------------------------------------------------------------------------
 
 class _BodyWalker:
-    """Сбор обязательств тела: пост-состояние, инварианты, return.
+    """Сбор обязательств тела: пост-состояние, инварианты, вызовы, return.
 
     Ведёт пост-состояние `post` (имя -> Lin) линейным кодом; в `while`
     фиксирует invariant/cond и делает переменные, присвоенные в теле,
@@ -189,9 +290,10 @@ class _BodyWalker:
     выражается — это и есть работа инварианта).
     """
 
-    def __init__(self, params):
+    def __init__(self, params, ctx):
         self.params = dict(params)   # пред-состояние (для old(...))
         self.post = dict(params)     # имя -> Lin (пост-состояние)
+        self.ctx = ctx
         self.invariants = []         # dict-и инвариантов циклов
         self.ret = None              # Lin единственного return или None
 
@@ -219,10 +321,38 @@ class _BodyWalker:
             elif isinstance(st, For):
                 raise UnsupportedError("for не верифицируется")
             elif isinstance(st, ExprStmt):
-                pass  # выражение-statement: на линейное состояние не влияет
+                # Выражение-statement: на линейное состояние не влияет,
+                # но обязательства вызовов внутри него — влияют.
+                self._walk_calls(st.expr)
             else:
                 raise UnsupportedError(
                     f"конструкция не верифицируется: {type(st).__name__}")
+
+    def _walk_calls(self, expr) -> None:
+        """Найти и проверить вызовы внутри statement-выражения."""
+        kind = type(expr).__name__
+        if kind == "Call":
+            self._lin(expr)  # регистрирует обязательства/факты вызова
+        elif kind == "BinOp":
+            self._walk_calls(expr.left)
+            self._walk_calls(expr.right)
+        elif kind == "UnaryOp":
+            self._walk_calls(expr.operand)
+        elif kind == "Paren":
+            self._walk_calls(expr.inner)
+        elif kind == "Old":
+            self._walk_calls(expr.inner)
+        elif kind == "FieldAccess":
+            self._walk_calls(expr.obj)
+        elif kind == "Index":
+            self._walk_calls(expr.obj)
+            self._walk_calls(expr.index)
+        elif kind == "VecLit":
+            for item in expr.items:
+                self._walk_calls(item)
+        elif kind == "StructLit":
+            for _, value in expr.fields:
+                self._walk_calls(value)
 
     def _walk_while(self, st) -> None:
         if st.invariant is None:
@@ -234,16 +364,22 @@ class _BodyWalker:
         sym_env = {name: Lin.var(name) for name in entry_env}
         cond = self._boolean(st.cond, sym_env)
         inv = self._boolean(st.invariant, sym_env)
-        # Один виток от произвольного состояния, удовлетворяющего I.
+        # Один виток от произвольного состояния, удовлетворяющего I;
+        # I ∧ cond — локальные факты на время обхода тела.
         step_env = dict(sym_env)
         assigned = set()
         declared = {}
-        self._track_assignments(st.body, step_env, assigned, declared)
+        saved = len(self.ctx.facts)
+        self.ctx.facts.extend([inv, cond])
+        try:
+            self._track_assignments(st.body, step_env, assigned, declared)
+        finally:
+            del self.ctx.facts[saved:saved + 2]
         # I′ — формула инварианта с подстановкой выражений step_env.
         inv_post = _subst_formula(inv, step_env)
         # После цикла: присвоенные имена становятся непрозрачными.
         # Имена уникальны для каждого цикла: иначе инварианты разных
-        # циклов склеились бы на одном атоме (незвукo).
+        # циклов склеились бы на одном атоме (незвучно).
         tag = len(self.invariants)
         for name in assigned:
             self.post[name] = Lin.var(f"{name}$opaque{tag}")
@@ -273,10 +409,10 @@ class _BodyWalker:
             if isinstance(st, Let):
                 if st.name not in declared:
                     declared[st.name] = env.get(st.name)
-                env[st.name] = _Lin(env, self.params).lin(st.value)
+                env[st.name] = self._lin_in(st.value, env)
             elif isinstance(st, Assign):
                 assigned.add(st.name)
-                env[st.name] = _Lin(env, self.params).lin(st.value)
+                env[st.name] = self._lin_in(st.value, env)
             elif isinstance(st, While):
                 raise UnsupportedError("вложенные циклы не верифицируются")
             elif isinstance(st, If):
@@ -287,7 +423,7 @@ class _BodyWalker:
                 raise UnsupportedError(
                     "return внутри цикла не верифицируется")
             elif isinstance(st, ExprStmt):
-                pass
+                self._walk_calls(st.expr)
             else:
                 raise UnsupportedError(
                     f"конструкция не верифицируется: {type(st).__name__}")
@@ -295,7 +431,10 @@ class _BodyWalker:
     # --- формулы ----------------------------------------------------------
 
     def _lin(self, expr):
-        return _Lin(self.post, self.params).lin(expr)
+        return _Lin(self.post, self.params, self.ctx).lin(expr)
+
+    def _lin_in(self, expr, env):
+        return _Lin(env, self.params, self.ctx).lin(expr)
 
     def _boolean(self, expr, env) -> Formula:
         return _Bool(_Lin(env, self.params)).boolean(expr)
@@ -305,20 +444,25 @@ class _BodyWalker:
 # Публичный API
 # ---------------------------------------------------------------------------
 
-def obligation_of(fn) -> dict:
-    """Разобрать обязательства функции `fn`.
+def obligation_of(fn, module=None) -> dict:
+    """Разобрать обязательства функции `fn` (с контрактами модуля).
 
     Возвращает dict:
         `hyps` — List[Formula] (requires, пред-состояние);
-        `walker` — _BodyWalker (пост-состояние, инварианты, return).
+        `walker` — _BodyWalker (пост-состояние, инварианты, return);
+        `ctx` — _CallContext (факты и обязательства вызовов).
 
     Бросает `UnsupportedError`, если что-то вне разрешимого фрагмента.
     """
+    contracts = _module_contracts(module)
     params = {p.name: Lin.var(p.name) for p in fn.params}
+    # Вызовы в requires самой функции — вне фрагмента (ctx=None).
     hyps = [_Bool(_Lin(params, params)).boolean(e) for e in fn.requires]
-    walker = _BodyWalker(params)
+    ctx = _CallContext(contracts)
+    ctx.facts = list(hyps)
+    walker = _BodyWalker(params, ctx)
     walker.walk(fn.body)
-    return {"hyps": hyps, "walker": walker, "fn": fn}
+    return {"hyps": hyps, "walker": walker, "fn": fn, "ctx": ctx}
 
 
 def verify_function(module, fn) -> ProofResult:
@@ -330,10 +474,10 @@ def verify_function(module, fn) -> ProofResult:
     name = getattr(fn, "name", "?")
     span = tuple(getattr(fn, "span", ()) or ())
     try:
-        obl = obligation_of(fn)
+        obl = obligation_of(fn, module)
         walker = obl["walker"]
-        # Факты: requires и выходные инварианты уже проверенных циклов.
-        facts = list(obl["hyps"])
+        ctx = obl["ctx"]
+        facts = ctx.facts  # живой список: вызовы добавляют факты
         # Инварианты циклов: инициализация (при известных значениях
         # входа) + сохранность для произвольного состояния, где I верен.
         for inv in walker.invariants:
@@ -345,11 +489,16 @@ def verify_function(module, fn) -> ProofResult:
                 return ProofResult(
                     name, False, "сохранность инварианта не доказана", span)
             facts.append(inv["exit_form"])
-        # Цели: ensures в пост-состоянии.
+        # Цели: ensures в пост-состоянии (+ вызовы внутри ensures).
         post_env = dict(walker.post)
         post_env["result"] = walker.ret  # None, если return-выражения нет
-        goals = [_Bool(_Lin(post_env, walker.params)).boolean(e)
+        goals = [_Bool(_Lin(post_env, walker.params, ctx)).boolean(e)
                  for e in obl["fn"].ensures]
+        # Обязательства вызовов: requires должны следовать из фактов.
+        for snapshot, goal, label in ctx.obligations:
+            if not prove(snapshot, goal):
+                return ProofResult(name, False,
+                                   f"{label} не доказано", span)
         for g in goals:
             if not prove(facts, g):
                 return ProofResult(name, False,

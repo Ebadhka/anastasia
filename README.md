@@ -46,6 +46,7 @@ OP/
 │   ├── lexer.py               ← токены с позициями (line, col)
 │   ├── parser.py              ← токенный поток → AST (рекурсивный спуск)
 │   ├── ast.py                 ← узлы AST + TypeRef, паттерны match
+│   ├── loader.py              ← разрешение import и слияние модулей в единое AST
 │   ├── typer.py               ← статическая проверка типов и эффектов
 │   ├── vm.py                  ← интерпретатор ядра (эталон семантики)
 │   ├── rust.py                ← трансляция AST → Rust
@@ -57,6 +58,8 @@ OP/
 │   ├── indexing_str.axiom     ← индексация: строки
 │   ├── broken.axiom           ← модуль с намеренными ошибками (для check)
 │   ├── broken_range.axiom     ← модуль с ошибками в диапазонах (для check)
+│   ├── money.axiom            ← доменный модуль для примера импорта
+│   ├── main.axiom             ← программа с `import money` (см. loader)
 │   └── lexer.axiom            ← самодостаточный лексер на Axiom
 ├── tools/
 │   ├── run_tests.py           ← запуск всех тестов (tools/test_*.py)
@@ -70,6 +73,7 @@ OP/
 │   ├── test_option_match.py   ← матчинг Option: Some/None (VM)
 │   ├── test_selfhost_lexer.py ← VM-лексер vs эталонный axiomc.lexer
 │   ├── test_typer.py          ← тесты статического чекера
+│   ├── test_modules.py        ← модули/import: слияние AST, ошибки, VM==Rust
 │   └── test_vm_contracts.py   ← смоук рантайм-контрактов VM (old/инварианты)
 └── docs/
     ├── 00-vision.md           ← тезис, модель авторства, сравнение с Rust
@@ -109,6 +113,7 @@ OP/
   - [x] Предикаты `requires` / `ensures` обязаны быть Bool
         (тайпер, docs 04 §2.1–2.2)
   - [x] CLI `run` / `rust` / `check` (`axiomc/cli.py`)
+  - [x] Модули и `import` — слияние AST в загрузчике (`axiomc/loader.py`, docs 02 §3)
   - [~] Частичная самодостаточность — пример-лексер на Axiom (`examples/lexer.axiom`),
         семантика совпадает с эталонной (`tools/test_selfhost_lexer.py`)
   - [ ] Доказательственный верификатор смысловых предикатов

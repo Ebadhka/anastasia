@@ -13,6 +13,6 @@ fn main() {
     let a: i64 = (xs)[(0) as usize];
     let b: i64 = (xs)[(2) as usize];
     let __result: i64 = (a).checked_add(b).expect("переполнение Int");
-    debug_assert!((__result > 0));  // ensures
+    assert!((__result > 0), "нарушено постусловие функции main");  // ensures
     println!("{}", __result);
 }

@@ -10,7 +10,7 @@
 fn add(a: i64, b: i64) -> i64 {
     assert!(true);  // requires
     let __result: i64 = (a).checked_add(b).expect("переполнение Int");
-    debug_assert!((__result == (a).checked_add(b).expect("переполнение Int")));  // ensures
+    assert!((__result == (a).checked_add(b).expect("переполнение Int")), "нарушено постусловие функции add");  // ensures
     return __result;
 }
 
@@ -24,7 +24,7 @@ fn fact(n: i64) -> i64 {
         i = (i).checked_add(1).expect("переполнение Int");
     }
     let __result: i64 = acc;
-    debug_assert!((__result >= 1));  // ensures
+    assert!((__result >= 1), "нарушено постусловие функции fact");  // ensures
     return __result;
 }
 
@@ -33,6 +33,6 @@ fn main() {
     let x: i64 = add(3, 4);
     let f: i64 = fact(5);
     let __result: i64 = (x).checked_add(f).expect("переполнение Int");
-    debug_assert!((__result > 0));  // ensures
+    assert!((__result > 0), "нарушено постусловие функции main");  // ensures
     println!("{}", __result);
 }

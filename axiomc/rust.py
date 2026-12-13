@@ -17,8 +17,8 @@
     for-in, return; параметрам, которым присваивают в теле, добавляется `mut`;
     присваивание полю записи сопровождается повторным `__check()`, если у
     типа есть инвариант (паритет с VM);
-  • контракты: requires -> assert!, ensures -> debug_assert! (для функций
-    с единственным терминальным return — каноническая форма по P2);
+  • контракты: requires -> assert!, ensures -> assert! на каждом пути
+    возврата (ранние return и fall-through включительно);
     `old(<expr>)` — снимок в let-переменную в начале функции;
   • match: литеральные, wildcard- и вариантные паттерны; варианты
     доменных перечислений квидифицируются именем типа (Enum::Variant).
@@ -218,6 +218,17 @@ class RustEmitter:
         # Множество полей типа, который сейчас рендерится в контексте
         # `impl`: имена полей заменяются на `self.<field>` (для __check).
         self._self_fields: frozenset | None = None
+        # Список постусловий текущей функции: проверка вставляется на каждом
+        # пути возврата (см. emit_return), а не только на терминальном.
+        self._ensures: list = []
+        # Имя текущей функции — для сообщений assert! о нарушенном
+        # постусловии (паритет с текстом ошибки VM).
+        self._fn_name: str = ""
+        # Rust-тип возвращаемого значения текущей функции.
+        self._ret_rust: str = ""
+        # Текущая функция — точка входа main: результат печатается, а не
+        # возвращается (у fn main() нет возвращаемого значения).
+        self._main: bool = False
 
     # ---------------------------------------------------------------- helpers
     def line(self, text: str) -> None:
@@ -359,6 +370,8 @@ class RustEmitter:
         name = self._fn_renames.get(fn.name, fn.name)
         self._mut_names = _function_mut_names(fn)
         self._old_map = {}
+        self._ensures = fn.ensures
+        self._fn_name = fn.name
         # Присваиваемым параметрам нужен `mut`: в Axiom параметры мутабельны
         # (на этом держится examples/lexer.axiom), в Rust — нет по умолчанию.
         params = ", ".join(
@@ -366,25 +379,23 @@ class RustEmitter:
             + f"{p.name}: {self.rust_type(p.ty)}"
             for p in fn.params)
         ret = self.rust_type(fn.return_ty)
+        self._ret_rust = ret
+        self._main = False
         self.line(f"fn {name}({params}) -> {ret} {{")
         self.indent += 1
         # предусловия -> assert!
         for req in fn.requires:
             self.line(f"assert!({self.expr(req)});  // requires")
-        tail = self.take_tail(fn) if fn.ensures else None
-        if tail is not None:
+        # постусловия: снимки old(...) до тела, проверка — на каждом выходе
+        if fn.ensures:
             self.emit_old_snapshots(fn.ensures)
-            pre, val = tail
-            for s in pre:
-                self.emit_stmt(s)
-            self.emit_result_binding(val, ret)
-            self.emit_ensures(fn.ensures)
-            self.line("return __result;")
-        else:
-            for s in fn.body:
-                self.emit_stmt(s)
-            if not self.has_return(fn.body) and ret != "()":
-                self.line(f'panic!("функция {fn.name}: нет терминального return");')
+        for s in fn.body:
+            self.emit_stmt(s)
+        if fn.ensures and not self.has_return(fn.body) and ret == "()":
+            # неявный выход из функции: постусловие проверяется и на нём
+            self.emit_ensures()
+        elif not self.has_return(fn.body) and ret != "()":
+            self.line(f'panic!("функция {fn.name}: нет терминального return");')
         self.indent -= 1
         self.line("}")
 
@@ -392,45 +403,54 @@ class RustEmitter:
         """Точка входа: функция main печатает результат."""
         self._mut_names = _function_mut_names(fn)
         self._old_map = {}
+        self._ensures = fn.ensures
+        self._fn_name = fn.name
+        self._main = True
         ret = self.rust_type(fn.return_ty)
+        self._ret_rust = ret
         self.line("fn main() {")
         self.indent += 1
         for req in fn.requires:
             self.line(f"assert!({self.expr(req)});  // requires")
-        tail = self.take_tail(fn)
-        if tail is not None and ret != "()":
+        if fn.ensures:
             self.emit_old_snapshots(fn.ensures)
-            pre, val = tail
-            for s in pre:
-                self.emit_stmt(s)
-            self.emit_result_binding(val, ret)
-            self.emit_ensures(fn.ensures)
-            self.line('println!("{}", __result);')
-        else:
-            for s in fn.body:
-                self.emit_stmt(s)
-            if ret != "()":
-                self.line('panic!("функция main: нет терминального return");')
+        for s in fn.body:
+            self.emit_stmt(s)
+        if fn.ensures and not self.has_return(fn.body) and ret == "()":
+            # неявный выход: постусловие main тоже проверяется
+            self.emit_ensures()
+        elif not self.has_return(fn.body) and ret != "()":
+            self.line('panic!("функция main: нет терминального return");')
         self.indent -= 1
         self.line("}")
 
-    # ------------------------------------------------------------- tail/return
-    @staticmethod
-    def take_tail(fn):
-        """(предикаты, значение терминального return) или None.
+    # --------------------------------------------------------------- return
+    def _emit_return(self, stmt) -> None:
+        """Return с проверкой постусловия на каждом пути выхода.
 
-        Работает только для канонической формы: единственный терминальный
-        return в конце тела (P2).
+        Значение связывается в `__result` до проверки (clone — для не-Copy
+        типов, чтобы параметр, на который ссылается ensures, не был
+        перемещён), затем выполняются asserts, затем возврат. В main
+        результат печатается, а не возвращается.
         """
-        body = fn.body
-        if not body:
-            return None
-        last = body[-1]
-        if not isinstance(last, Return) or last.value is None:
-            return None
-        if any(isinstance(s, Return) for s in body[:-1]):
-            return None
-        return body[:-1], last.value
+        if stmt.value is None:
+            if self._ensures:
+                self.emit_ensures()
+            self.line("return;")
+            return
+        src = self.expr(stmt.value)
+        if self._ensures or self._main:
+            if not self._is_copy_type(getattr(stmt.value, "ty", None)):
+                src = f"({src}).clone()"
+            self.line(f"let __result: {self._ret_rust} = {src};")
+            if self._ensures:
+                self.emit_ensures()
+            if self._main:
+                self.line('println!("{}", __result);')
+            else:
+                self.line("return __result;")
+        else:
+            self.line(f"return {src};")
 
     @staticmethod
     def has_return(body) -> bool:
@@ -448,24 +468,21 @@ class RustEmitter:
             return True
         return ty.name in ("Int", "Bool", "Decimal", "Char", "Unit")
 
-    def emit_result_binding(self, val, ret: str) -> None:
-        """`let __result: T = <val>;` с clone для не-Copy типов.
+    def emit_ensures(self) -> None:
+        """Проверка постусловий: assert! на каждом пути возврата.
 
-        ensures выполняется после return и может ссылаться на параметр,
-        который иначе был бы перемещён в __result (Str/Vec/доменный тип).
+        assert!, а не debug_assert!: VM проверяет контракты всегда, а
+        тестовые сборки идут под rustc -O, где debug_assert! вырезается.
         """
-        src = self.expr(val)
-        if not self._is_copy_type(getattr(val, "ty", None)):
-            src = f"({src}).clone()"
-        self.line(f"let __result: {ret} = {src};")
-
-    def emit_ensures(self, ensures) -> None:
-        if not ensures:
+        if not self._ensures:
             return
         self.in_ensures = True
         try:
-            for ens in ensures:
-                self.line(f"debug_assert!({self.expr(ens)});  // ensures")
+            for ens in self._ensures:
+                self.line(
+                    f'assert!({self.expr(ens)},'
+                    f' "нарушено постусловие функции {self._fn_name}");'
+                    f'  // ensures')
         finally:
             self.in_ensures = False
 
@@ -526,10 +543,7 @@ class RustEmitter:
                     and root_ty.name in self._struct_invariants:
                 self.line(f"{self.expr(root)}.__check();")
         elif isinstance(stmt, Return):
-            if stmt.value is None:
-                self.line("return;")
-            else:
-                self.line(f"return {self.expr(stmt.value)};")
+            self._emit_return(stmt)
         elif isinstance(stmt, If):
             self.line(f"if {self.expr(stmt.cond)} {{")
             self.indent += 1

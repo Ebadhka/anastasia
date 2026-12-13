@@ -114,6 +114,8 @@ OP/
         (тайпер, docs 04 §2.1–2.2)
   - [x] CLI `run` / `rust` / `check` (`axiomc/cli.py`)
   - [x] Модули и `import` — слияние AST в загрузчике (`axiomc/loader.py`, docs 02 §3)
+  - [x] Rust-бэкенд: `ensures` на каждом пути возврата функции, включая
+        ранние `return` и fall-through (`axiomc/rust.py`)
   - [~] Частичная самодостаточность — пример-лексер на Axiom (`examples/lexer.axiom`),
         семантика совпадает с эталонной (`tools/test_selfhost_lexer.py`)
   - [ ] Доказательственный верификатор смысловых предикатов

@@ -14,7 +14,7 @@ fn sum_range(from: i64, to: i64) -> i64 {
         acc = (acc + i);
     }
     let __result: i64 = acc;
-    debug_assert!((__result >= 0));  // ensures
+    assert!((__result >= 0), "нарушено постусловие функции sum_range");  // ensures
     return __result;
 }
 
@@ -25,7 +25,7 @@ fn empty_sum() -> i64 {
         acc = (acc + i);
     }
     let __result: i64 = acc;
-    debug_assert!((__result == 0));  // ensures
+    assert!((__result == 0), "нарушено постусловие функции empty_sum");  // ensures
     return __result;
 }
 
@@ -41,7 +41,7 @@ fn count_even(from: i64, to: i64) -> i64 {
         i = (i).checked_add(1).expect("переполнение Int");
     }
     let __result: i64 = count;
-    debug_assert!((__result >= 0));  // ensures
+    assert!((__result >= 0), "нарушено постусловие функции count_even");  // ensures
     return __result;
 }
 
@@ -51,6 +51,6 @@ fn main() {
     let e: i64 = empty_sum();
     let c: i64 = count_even(1, 10);
     let __result: i64 = ((s).checked_add(e).expect("переполнение Int")).checked_add(c).expect("переполнение Int");
-    debug_assert!((__result > 0));  // ensures
+    assert!((__result > 0), "нарушено постусловие функции main");  // ensures
     println!("{}", __result);
 }

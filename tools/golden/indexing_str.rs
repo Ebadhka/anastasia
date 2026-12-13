@@ -11,6 +11,6 @@ fn main() {
     assert!(true);  // requires
     let s: String = "axiom".to_string();
     let __result: char = (s).chars().nth((0) as usize).unwrap();
-    debug_assert!(true);  // ensures
+    assert!(true, "нарушено постусловие функции main");  // ensures
     println!("{}", __result);
 }

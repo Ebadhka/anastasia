@@ -72,6 +72,63 @@ func main() -> Int
 }
 """
 
+# Ранние return: канонической формы «единственный терминальный return в
+# конце» нет, ensures обязан проверяться на каждом пути выхода (B12).
+# VM проверяет постусловие при выходе из функции; Rust-код должен
+# паниковать при нарушении и совпадать с VM на корректных программах.
+EARLY_RETURNS_SRC = """module early
+
+func sign(n: Int) -> Str
+  effects: Pure
+  requires: true
+  ensures: result == "pos" or result == "neg" or result == "zero"
+{
+    if n > 0 {
+        return "pos"
+    }
+    if n < 0 {
+        return "neg"
+    }
+    return "zero"
+}
+
+func main() -> Str
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    let a: Str = sign(5)
+    let b: Str = sign(-3)
+    let c: Str = sign(0)
+    return a + b + c
+}
+"""
+
+# Нарушение постусловия на пути раннего return: VM бросает ошибку,
+# Rust-бинарь (сборка под -O) обязан паниковать с тем же сообщением.
+ENSURE_VIOLATION_SRC = """module viol
+
+func half(n: Int) -> Int
+  effects: Pure
+  requires: true
+  ensures: result > 0
+{
+    if n < 0 {
+        return -n
+    }
+    return -1
+}
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return half(5)
+}
+"""
+
+
 # Переполнение Int: VM обязан бросить ошибку, Rust — паниковать, а не
 # тихо завернуться в release-сборке (docs/03 §2).
 OVERFLOW_SRC = """module overflow
@@ -126,8 +183,10 @@ def check(name: str, module) -> None:
     print(f"PASS ({name}): вывод Rust совпадает с VM")
 
 
-def check_runtime_error(name: str, module, needle: str) -> None:
-    """Ожидаем одинаковый отказ VM и Rust: переполнение Int."""
+def check_runtime_error(name: str, module, needle: str,
+                        label: str = "VM и Rust одинаково отвергли") -> None:
+    """Ожидаем одинаковый отказ VM и Rust: VM бросает AxiomError с needle,
+    Rust-бинарь паникует, в stderr которого есть needle."""
     rust_src = transpile(module)
     print(f"=== {name}: сгенерированный Rust ===")
     print(rust_src)
@@ -162,7 +221,7 @@ def check_runtime_error(name: str, module, needle: str) -> None:
         if needle not in proc.stderr:
             raise SystemExit(
                 f"FAIL ({name}): паника Rust без '{needle}': {proc.stderr!r}")
-    print(f"PASS ({name}): VM и Rust одинаково отвергли переполнение")
+    print(f"PASS ({name}): {label}")
 
 
 def main() -> int:
@@ -170,8 +229,13 @@ def main() -> int:
     check("demo", load_axiom(demo))
     check("concat", load_source(CONCAT_SRC))
     check("old-mut", load_source(OLD_MUT_SRC))
+    check("early-returns", load_source(EARLY_RETURNS_SRC))
     check_runtime_error("overflow", load_source(OVERFLOW_SRC),
-                        "переполнение Int")
+                        "переполнение Int",
+                        "VM и Rust одинаково отвергли переполнение")
+    check_runtime_error("ensure-violation", load_source(ENSURE_VIOLATION_SRC),
+                        "нарушено постусловие",
+                        "VM и Rust одинаково отвергли нарушение постусловия")
     return 0
 
 

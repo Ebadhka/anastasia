@@ -21,11 +21,14 @@
   линейная форма, если `m` — известная запись;
 * `m.f = e` — обновление пост-состояния записи и обязательство
   повторной проверки инварианта `Γ ⊨ I[f := e]`; при алиасинге записи
-  и после вызова, который мог её изменить, — честный `unknown`.
+  и после вызова, который мог её изменить, — честный `unknown`;
+* `n / k`, `n % k` при целом ненулевом `k` — свежий атом частного и
+  точная для целых аксиома усечения к нулю (ослабление до ℚ сохраняет
+  звукность).
 
 Всё, что выходит за разрешимый фрагмент (нелинейность, индексация,
-строки, дробные числа, вложенные записи, алиасинг при мутации),
-верификатор честно объявляет `unknown`: он звукен, но не полон.
+строки, дробные числа, вложенные записи, алиасинг при мутации, деление
+в цикле), верификатор честно объявляет `unknown`: он звукен, но не полон.
 
 API:
     verify_function(module, fn) -> ProofResult
@@ -174,6 +177,53 @@ def _iter_calls_expr(expr):
             yield from _iter_calls_expr(body)
 
 
+def _contains_div(expr) -> bool:
+    """Есть ли в выражении деление/остаток."""
+    if expr is None:
+        return False
+    kind = type(expr).__name__
+    if kind == "BinOp":
+        return (expr.op in ("/", "%") or _contains_div(expr.left)
+                or _contains_div(expr.right))
+    if kind in ("Paren", "Old"):
+        return _contains_div(expr.inner)
+    if kind == "UnaryOp":
+        return _contains_div(expr.operand)
+    if kind == "Call":
+        return any(_contains_div(a) for a in expr.args)
+    if kind == "FieldAccess":
+        return _contains_div(expr.obj)
+    if kind == "Index":
+        return _contains_div(expr.obj) or _contains_div(expr.index)
+    if kind == "VecLit":
+        return any(_contains_div(i) for i in expr.items)
+    if kind == "StructLit":
+        return any(_contains_div(v) for _, v in expr.fields)
+    return False
+
+
+def _stmts_contain_div(stmts) -> bool:
+    for st in stmts:
+        if isinstance(st, (Let, Assign, FieldAssign, Return)):
+            if _contains_div(st.value):
+                return True
+        elif isinstance(st, ExprStmt):
+            if _contains_div(st.expr):
+                return True
+        elif isinstance(st, If):
+            if (_contains_div(st.cond) or _stmts_contain_div(st.then_branch)
+                    or _stmts_contain_div(st.else_branch)):
+                return True
+        elif isinstance(st, While):
+            if (_contains_div(st.cond) or _contains_div(st.invariant)
+                    or _stmts_contain_div(st.body)):
+                return True
+        elif isinstance(st, For):
+            if _contains_div(st.iterable) or _stmts_contain_div(st.body):
+                return True
+    return False
+
+
 def _iter_calls_stmt(stmts):
     for st in stmts:
         if isinstance(st, (Let, Assign, FieldAssign, Return)):
@@ -296,6 +346,7 @@ class _CallContext:
         self.fresh = 0
         self.expanding = set()                # защита от рекурсии контрактов
         self.tainted = set()                  # ref записей, изменённых вызовом
+        self.div_cache = {}                   # ключ (числитель, k) -> атом q
 
     def fresh_value(self, ty, base: str):
         """Свежее значение объявленного типа `ty` (атомы/поля-атомы)."""
@@ -384,8 +435,87 @@ class _Lin:
                     return left.scaled(right.const)
                 raise UnsupportedError(
                     "нелинейное умножение: произведение двух переменных")
+            if expr.op == "/":
+                return self._div(left, right, expr)
+            if expr.op == "%":
+                return self._mod(left, right, expr)
             raise UnsupportedError(f"не линейная операция: {expr.op!r}")
         raise UnsupportedError(f"выражение вне фрагмента: {expr!r}")
+
+    # --- деление и остаток ------------------------------------------------
+
+    @staticmethod
+    def _int_const(lin: Lin, expr):
+        """Целочисленное значение константы-делителя или UnsupportedError."""
+        if not lin.is_const():
+            raise UnsupportedError(
+                "деление/остаток на не-константу вне фрагмента")
+        if lin.const.denominator != 1:
+            raise UnsupportedError("деление на нецелую константу")
+        return int(lin.const)
+
+    def _div(self, numer: Lin, divisor: Lin, expr) -> Lin:
+        """`numer / k` (k — целая константа) как свежий атом частного.
+
+        Добавляет в гипотезы точную для целых аксиому усечения к нулю:
+        q = trunc(n/k) ⇔ (n ≥ 0 ∧ kq ≤ n ≤ kq+k−1) ∨
+                        (n < 0 ∧ kq−k+1 ≤ n ≤ kq)  (k > 0).
+        Отношение ослаблено до ℚ, поэтому доказательство остаётся звукным.
+        """
+        if self.ctx is None:
+            raise UnsupportedError("деление вне контекста верификатора")
+        k = self._int_const(divisor, expr)
+        if k == 0:
+            raise UnsupportedError("деление на ноль вне фрагмента")
+        if k < 0:
+            # trunc(n/k) = -trunc(n/|k|)
+            return self._div(numer, Lin.const(-k), expr).negated()
+        cache = self.ctx.div_cache
+        key = (numer.coeffs, numer.const, k)
+        if key in cache:
+            return Lin.var(cache[key])
+        # Имя глобально уникально: контексты requires и тела не должны
+        # столкнуться на одном атоме для разных числителей.
+        name = f"quot${_next_ref()}"
+        cache[key] = name
+        q = Lin.var(name)
+        kq = q.scaled(k)
+        n = numer
+        self.ctx.facts.append(Formula("or", [
+            Formula("and", [
+                cmp_formula(">=", n, Lin.const(0)),
+                cmp_formula("<=", kq, n),
+                cmp_formula("<=", n, kq.added(Lin.const(k - 1))),
+            ]),
+            Formula("and", [
+                cmp_formula("<", n, Lin.const(0)),
+                cmp_formula("<=", kq.subtracted(Lin.const(k - 1)), n),
+                cmp_formula("<=", n, kq),
+            ]),
+        ]))
+        return q
+
+    def _mod(self, numer: Lin, divisor: Lin, expr) -> Lin:
+        """`numer % k`: r = n − k·q (q = trunc(n/k)); остаток со знаком n."""
+        if self.ctx is None:
+            raise UnsupportedError("остаток вне контекста верификатора")
+        k = self._int_const(divisor, expr)
+        if k == 0:
+            raise UnsupportedError("деление на ноль вне фрагмента")
+        q = self._div(numer, Lin.const(k), expr)
+        r = numer.subtracted(q.scaled(k))
+        ak = abs(k)
+        if ak <= 8:
+            # Точный диапазон остатка: |r| < |k|, знак r = знак n.
+            pos = [cmp_formula("==", r, Lin.const(i)) for i in range(ak)]
+            neg = [cmp_formula("==", r, Lin.const(-i)) for i in range(ak)]
+            self.ctx.facts.append(Formula("or", [
+                Formula("and", [cmp_formula(">=", numer, Lin.const(0)),
+                                Formula("or", pos)]),
+                Formula("and", [cmp_formula("<", numer, Lin.const(0)),
+                                Formula("or", neg)]),
+            ]))
+        return r
 
     # --- спецформы --------------------------------------------------------
 
@@ -625,9 +755,14 @@ class _BodyWalker:
                 raise UnsupportedError(
                     f"конструкция не верифицируется: {type(st).__name__}")
 
-    def _walk_calls(self, expr) -> None:
-        """Найти и проверить вызовы внутри statement-выражения."""
-        _Lin(self.post, self.params, self.ctx).register_calls(expr)
+    def _walk_calls(self, expr, env=None) -> None:
+        """Найти и проверить вызовы внутри statement-выражения.
+
+        `env` — состояние, в котором вычисляется выражение (по умолчанию
+        пост-состояние; в теле цикла — символьный `step_env`).
+        """
+        state = self.post if env is None else env
+        _Lin(state, self.params, self.ctx).register_calls(expr)
 
     def _assign_field(self, st) -> None:
         """`m.f = e`: обновить поле записи и перепроверить инвариант типа.
@@ -667,6 +802,12 @@ class _BodyWalker:
     def _walk_while(self, st) -> None:
         if st.invariant is None:
             raise UnsupportedError("цикл без инварианта не верифицируется")
+        if (_contains_div(st.cond) or _contains_div(st.invariant)
+                or _stmts_contain_div(st.body)):
+            # Атом частного привязан к символьному состоянию; подстановка
+            # одного витка его бы не обновила — держим цикл вне фрагмента.
+            raise UnsupportedError(
+                "деление/остаток в цикле не верифицируется")
         entry_env = dict(self.post)
         if any(isinstance(v, _Struct) for v in entry_env.values()):
             raise UnsupportedError(
@@ -739,7 +880,7 @@ class _BodyWalker:
                 raise UnsupportedError(
                     "присваивание полю в цикле не верифицируется")
             elif isinstance(st, ExprStmt):
-                self._walk_calls(st.expr)
+                self._walk_calls(st.expr, env)
             else:
                 raise UnsupportedError(
                     f"конструкция не верифицируется: {type(st).__name__}")
@@ -793,6 +934,8 @@ def obligation_of(fn, module=None) -> dict:
             hyps.append(_Bool(_Lin(env, env, req_ctx)).boolean(decl.invariant))
         except UnsupportedError:
             continue
+    # Аксиомы деления/остатка, встреченных в requires/инвариантах параметров.
+    hyps.extend(req_ctx.facts)
     ctx = _CallContext(contracts, structs)
     ctx.facts = list(hyps)
     walker = _BodyWalker(params, ctx)

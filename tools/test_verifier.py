@@ -141,7 +141,7 @@ func use(n: Int) -> Int
   requires: true
   ensures: result >= 0
 {
-    return n / 2
+    return n * n
 }
 """
 
@@ -440,6 +440,99 @@ func caller(m: Box) -> Int
 }
 """
 
+DIV_OK = """
+module t_div_ok
+
+func half(n: Int) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: result >= 0
+{
+    return n / 2
+}
+
+func parity(n: Int) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: result == 0 or result == 1
+{
+    return n % 2
+}
+
+func neg_div(n: Int) -> Int
+  effects: Pure
+  requires: n < 0
+  ensures: result <= 0
+{
+    return n / 2
+}
+"""
+
+DIV_REQUIRES = """
+module t_div_requires
+
+func req_ok(n: Int) -> Int
+  effects: Pure
+  requires: n / 2 >= 0
+  ensures: result >= 0
+{
+    return n / 2
+}
+"""
+
+DIV_BAD = """
+module t_div_bad
+
+func bad_half(n: Int) -> Int
+  effects: Pure
+  requires: true
+  ensures: result >= 0
+{
+    return n / 2
+}
+"""
+
+DIV_LOOP = """
+module t_div_loop
+
+func loop_div(n: Int) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: true
+{
+    var i: Int = 0
+    while i < n invariant i >= 0 {
+        i = i / 2 + 1
+    }
+    return i
+}
+"""
+
+LOOP_CALL = """
+module t_loop_call
+
+func pos4(n: Int) -> Int
+  effects: Pure
+  requires: n > 0
+  ensures: true
+{
+    return n
+}
+
+func loop_call(n: Int) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: true
+{
+    var i: Int = 0
+    while i < n invariant i >= 0 {
+        i = i + 1
+        pos4(i)
+    }
+    return i
+}
+"""
+
 
 def test_simple_proven():
     mod, fn = _fn(NONNEG, "nonneg")
@@ -625,6 +718,45 @@ def test_struct_modules():
     print("verifier: struct modules (money/main) ok")
 
 
+def test_division_proven():
+    mod = _module(DIV_OK)
+    fns = {d.name: d for d in mod.decls if isinstance(d, Function)}
+    for name in ("half", "parity", "neg_div"):
+        r = verify_function(mod, fns[name])
+        assert r.proven, r
+    print("verifier: division/remainder proven ok")
+
+
+def test_division_in_requires():
+    # Аксиома частного из requires должна попасть в гипотезы (req_ctx).
+    mod, fn = _fn(DIV_REQUIRES, "req_ok")
+    assert verify_function(mod, fn).proven
+    print("verifier: division in requires ok")
+
+
+def test_division_unknown():
+    mod, fn = _fn(DIV_BAD, "bad_half")
+    r = verify_function(mod, fn)
+    assert not r.proven and "ensures" in r.obligation, r
+    print("verifier: division unknown ok")
+
+
+def test_division_in_loop_unsupported():
+    mod, fn = _fn(DIV_LOOP, "loop_div")
+    r = verify_function(mod, fn)
+    assert not r.proven and "в цикле" in r.obligation, r
+    print("verifier: division in loop unknown ok")
+
+
+def test_call_in_loop_sees_updated_state():
+    # Вызов в теле цикла видит step_env (i = i + 1), а не состояние до цикла:
+    # requires pos4(i > 0) следует из инварианта i >= 0.
+    mod = _module(LOOP_CALL)
+    fns = {d.name: d for d in mod.decls if isinstance(d, Function)}
+    assert verify_function(mod, fns["loop_call"]).proven
+    print("verifier: call in loop uses step state ok")
+
+
 def test_demo_module():
     # demo.axiom: add и main доказуемы (main — через контракты add/fact),
     # fact — нелинейное умножение в теле (unknown).
@@ -659,6 +791,11 @@ def main():
     test_field_assign_alias()
     test_field_assign_call_mutation()
     test_struct_modules()
+    test_division_proven()
+    test_division_in_requires()
+    test_division_unknown()
+    test_division_in_loop_unsupported()
+    test_call_in_loop_sees_updated_state()
     test_demo_module()
     print("ALL OK")
 

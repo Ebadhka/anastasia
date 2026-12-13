@@ -15,6 +15,7 @@ from pathlib import Path
 from .loader import ModuleError, load
 from .typer import check_module
 from .vm import AxiomError, interpret
+from .diagnostics import from_module_error, from_typer, to_json
 
 
 def load_module(path: str):
@@ -45,9 +46,15 @@ def cmd_check(args: argparse.Namespace) -> int:
     try:
         module = load_module(args.file)
     except ModuleError as e:
-        print(f"module error: {e}", file=sys.stderr)
+        if args.json:
+            print(to_json(from_module_error(e, args.file)))
+        else:
+            print(f"module error: {e}", file=sys.stderr)
         return 1
     diags = check_module(module)
+    if args.json:
+        print(to_json(from_typer(diags, args.file)))
+        return 1 if any(not d.warning for d in diags) else 0
     errors = [d for d in diags if not d.warning]
     warnings = [d for d in diags if d.warning]
     for d in warnings:
@@ -65,10 +72,17 @@ def cmd_verify(args: argparse.Namespace) -> int:
     try:
         module = load_module(args.file)
     except ModuleError as e:
-        print(f"module error: {e}", file=sys.stderr)
+        if args.json:
+            print(to_json(from_module_error(e, args.file)))
+        else:
+            print(f"module error: {e}", file=sys.stderr)
         return 1
     from .verifier import verify_module
     results = verify_module(module)
+    if args.json:
+        from .diagnostics import from_verifier
+        print(to_json(from_verifier(results, args.file)))
+        return 0 if all(r.proven for r in results) else 1
     proven = 0
     for r in results:
         status = "proven " if r.proven else "unknown"
@@ -107,11 +121,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     check = sub.add_parser("check", help="статическая проверка типов")
     check.add_argument("file")
+    check.add_argument("--json", action="store_true",
+                       help="диагностики в JSON (для редакторов)")
     check.set_defaults(func=cmd_check)
 
     verify = sub.add_parser("verify",
                             help="доказать обязательства requires/ensures")
     verify.add_argument("file")
+    verify.add_argument("--json", action="store_true",
+                        help="диагностики в JSON (для редакторов)")
     verify.set_defaults(func=cmd_verify)
 
     rust = sub.add_parser("rust", help="транслировать в Rust")

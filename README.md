@@ -132,6 +132,9 @@ OP/
   - [x] Вызовы функций с контрактами: `requires` на местах вызова и
         факты `ensures` о результате (модульное доказательство,
         `axiomc/verifier.py`)
+  - [x] Инварианты доменных типов статически: обязательство при
+        конструировании `T { ... }`, доступ к `Int`-полям записей
+        (`axiomc/verifier.py`; `examples/money.axiom` доказан целиком)
 - [x] Фаза 3 — тулинг и examples
   - [x] Тесты: чекер, эффекты, VM-контракты, VM-vs-Rust (enum/Option/ranges/indexing/invariants)
   - [x] Golden-тесты кодогенерации (`tools/test_emit_snapshot.py`, снимки в `tools/golden/`)

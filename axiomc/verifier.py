@@ -1,8 +1,8 @@
-"""Верификатор обязательств функций (B13.2/B15, docs/05 §6, слой 3).
+"""Верификатор обязательств функций (B13.2/B15/B16, docs/05 §6, слой 3).
 
 Связывает разобранное AST (обязательства `requires` / `ensures`,
-инварианты циклов, контракты вызываемых функций) с ядром линейной
-арифметики `axiomc/prover.py`:
+инварианты циклов, контракты вызываемых функций, инварианты доменных
+типов) с ядром линейной арифметики `axiomc/prover.py`:
 
 * `requires` функции — гипотезы Γ (в пред-состоянии: имена параметров);
 * `ensures` — цели G (в пост-состоянии) с подстановкой `result`
@@ -14,11 +14,15 @@
 * вызов `f(a1..ak)` — обязательство `requires(f)[p_i := a_i]` в текущем
   состоянии + факты `ensures(f)` о результате (модульное допущение:
   контракты вызываемых считаются выполненными; итог по модулю —
-  конъюнкция по всем функциям).
+  конъюнкция по всем функциям);
+* `T { f: e }` при `invariant I` у типа `T` — обязательство
+  `Γ ⊨ I[f := e]` (статическое доказательство инварианта доменного
+  типа на месте конструирования); поле `m.f` (`f: Int`) читается как
+  линейная форма, если `m` — известная запись.
 
 Всё, что выходит за разрешимый фрагмент (нелинейность, индексация,
-строки, дробные числа), верификатор честно объявляет `unknown`: он
-звукен, но не полон.
+строки, дробные числа, вложенные записи, мутация полей в теле),
+верификатор честно объявляет `unknown`: он звукен, но не полон.
 
 API:
     verify_function(module, fn) -> ProofResult
@@ -32,8 +36,8 @@ from typing import List
 from .ast import (
     BinOp, UnaryOp, Name, Literal, Paren, Old, Call,
     Let, Assign, Return, If, While, For, ExprStmt,
-    FieldAccess, Index, VecLit, StructLit,
-    Function,
+    FieldAccess, FieldAssign, Index, VecLit, StructLit,
+    Function, StructDecl,
 )
 from .prover import (
     Formula, Lin, cmp_formula, negate, prove, UnsupportedError,
@@ -55,17 +59,47 @@ class ProofResult:
 
 
 # ---------------------------------------------------------------------------
-# Контракты модуля (для вызовов)
+# Значения: линейные формы и записи доменных типов
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class _Struct:
+    """Значение-запись: тип + линейные формы скалярных (Int) полей.
+
+    Нецелые поля (Str и т.п.) в линейный фрагмент не входят и не
+    хранятся; доступ к ним — `UnsupportedError` (честный `unknown`).
+    """
+
+    name: str
+    fields: dict
+
+
+def _int_field_names(decl) -> List[str]:
+    """Имена полей типа `Int` (только они входят в линейный фрагмент)."""
+    return [f.name for f in decl.fields
+            if getattr(getattr(f, "ty", None), "name", None) == "Int"]
+
+
+# ---------------------------------------------------------------------------
+# Контракты и типы модуля (для вызовов и записей)
 # ---------------------------------------------------------------------------
 
 def _assigned_param_names(fn) -> set:
-    """Имена параметров, переприсвоенные в теле функции."""
+    """Имена параметров, переопределённых в теле функции.
+
+    Учитываются и прямые присваивания, и присваивания полю
+    (`obj.field = ...`): запись параметра после вызова может измениться.
+    """
     names = set()
 
     def walk(stmts):
         for st in stmts:
             if isinstance(st, Assign):
                 names.add(st.name)
+            elif isinstance(st, FieldAssign):
+                obj = st.target.obj
+                if isinstance(obj, Name):
+                    names.add(obj.name)
             elif isinstance(st, If):
                 walk(st.then_branch)
                 walk(st.else_branch)
@@ -77,7 +111,7 @@ def _assigned_param_names(fn) -> set:
 
 
 def _module_contracts(module) -> dict:
-    """name -> {params, requires, ensures, reassigned} по всем функциям."""
+    """name -> контракт функции по всем функциям модуля."""
     contracts = {}
     if module is None:
         return contracts
@@ -86,6 +120,8 @@ def _module_contracts(module) -> dict:
             continue
         contracts[decl.name] = {
             "params": [p.name for p in decl.params],
+            "param_tys": [getattr(p.ty, "name", None) for p in decl.params],
+            "ret_ty": getattr(decl.return_ty, "name", None),
             "requires": list(decl.requires),
             "ensures": list(decl.ensures),
             "reassigned": _assigned_param_names(decl),
@@ -93,32 +129,65 @@ def _module_contracts(module) -> dict:
     return contracts
 
 
+def _module_structs(module) -> dict:
+    """name -> StructDecl по всем доменным типам модуля."""
+    structs = {}
+    if module is None:
+        return structs
+    for decl in module.decls:
+        if isinstance(decl, StructDecl):
+            structs[decl.name] = decl
+    return structs
+
+
+def _bind_params(fn, structs) -> dict:
+    """Пред-состояние: параметры-скаляры — свободные переменные, записи —
+    `_Struct` со свободными атомами `name$field` (значения на входе)."""
+    env = {}
+    for p in fn.params:
+        ty = getattr(p.ty, "name", None)
+        decl = structs.get(ty)
+        if decl is not None:
+            env[p.name] = _Struct(
+                ty, {f: Lin.var(f"{p.name}${f}") for f in _int_field_names(decl)})
+        else:
+            env[p.name] = Lin.var(p.name)
+    return env
+
+
 class _CallContext:
     """Состояние модульной проверки: контракты, факты, обязательства."""
 
-    def __init__(self, contracts):
+    def __init__(self, contracts, structs=None):
         self.contracts = contracts
+        self.structs = structs or {}
         self.facts: List[Formula] = []        # накопленные гипотезы
         self.obligations = []                 # (снимок фактов, цель, метка)
         self.fresh = 0
         self.expanding = set()                # защита от рекурсии контрактов
 
-    def atom(self, base: str) -> Lin:
-        """Свежий свободный атом для результата вызова/выхода параметра."""
+    def fresh_value(self, ty, base: str):
+        """Свежее значение объявленного типа `ty` (атомы/поля-атомы)."""
         self.fresh += 1
-        return Lin.var(f"{base}$c{self.fresh}")
+        n = self.fresh
+        decl = self.structs.get(ty)
+        if decl is not None:
+            return _Struct(ty, {f: Lin.var(f"{base}${f}$c{n}")
+                                for f in _int_field_names(decl)})
+        return Lin.var(f"{base}$c{n}")
 
 
 # ---------------------------------------------------------------------------
-# Подстановка: AST-выражение -> линейная форма / Formula
+# Подстановка: AST-выражение -> линейная форма / запись / Formula
 # ---------------------------------------------------------------------------
 
 class _Lin:
-    """Парсер линейных форм из AST поверх подстановочного окружения.
+    """Парсер значений из AST поверх подстановочного окружения.
 
-    `env` — имя -> Lin (текущее состояние); `pre` — пред-состояние
-    (для `old(...)`); `ctx` — контекст контрактов (для вызовов; None —
-    вызовы вне фрагмента). Остальное — `UnsupportedError`.
+    `env` — имя -> Lin | _Struct (текущее состояние); `pre` —
+    пред-состояние (для `old(...)`); `ctx` — контекст контрактов/типов
+    (для вызовов и литералов записей; None — вне фрагмента).
+    `lin(...)` требует целое; `value(...)` возвращает и записи.
     """
 
     def __init__(self, env, pre, ctx=None):
@@ -126,10 +195,21 @@ class _Lin:
         self.pre = pre
         self.ctx = ctx
 
+    # --- значения ---------------------------------------------------------
+
     def lin(self, expr) -> Lin:
+        return self._as_lin(self.value(expr), expr)
+
+    @staticmethod
+    def _as_lin(v, expr) -> Lin:
+        if isinstance(v, Lin):
+            return v
+        raise UnsupportedError(f"запись не является целым: {expr!r}")
+
+    def value(self, expr):
         kind = type(expr).__name__
         if kind == "Paren":
-            return self.lin(expr.inner)
+            return self.value(expr.inner)
         if kind == "Literal":
             v = expr.value
             if isinstance(v, bool) or not isinstance(v, int):
@@ -148,14 +228,19 @@ class _Lin:
             return self._in_pre(expr.inner)
         if kind == "Call":
             return self._call(expr)
+        if kind == "FieldAccess":
+            return self._field(expr)
+        if kind == "StructLit":
+            return self._struct_lit(expr)
         if kind == "UnaryOp":
             if expr.op == "-":
-                return self.lin(expr.operand).negated()
+                return self._as_lin(self.value(expr.operand),
+                                    expr.operand).negated()
             raise UnsupportedError(
                 f"не линейная унарная операция: {expr.op!r}")
         if kind == "BinOp":
-            left = self.lin(expr.left)
-            right = self.lin(expr.right)
+            left = self._as_lin(self.value(expr.left), expr.left)
+            right = self._as_lin(self.value(expr.right), expr.right)
             if expr.op == "+":
                 return left.added(right)
             if expr.op == "-":
@@ -170,15 +255,82 @@ class _Lin:
             raise UnsupportedError(f"не линейная операция: {expr.op!r}")
         raise UnsupportedError(f"выражение вне фрагмента: {expr!r}")
 
-    def _in_pre(self, expr) -> Lin:
+    # --- спецформы --------------------------------------------------------
+
+    def _in_pre(self, expr):
         saved = self.env
         self.env = self.pre
         try:
-            return self.lin(expr)
+            return self.value(expr)
         finally:
             self.env = saved
 
-    def _call(self, call) -> Lin:
+    def _field(self, expr):
+        obj = self.value(expr.obj)
+        if not isinstance(obj, _Struct):
+            raise UnsupportedError(
+                f"поле {expr.field!r} у значения, не являющегося записью")
+        if expr.field not in obj.fields:
+            raise UnsupportedError(
+                f"поле {expr.field!r} вне линейного фрагмента")
+        return obj.fields[expr.field]
+
+    def _struct_lit(self, expr):
+        """Литерал записи: обязательство инварианта + значение-запись."""
+        ctx = self.ctx
+        if ctx is None:
+            raise UnsupportedError("литерал записи вне контекста типов")
+        decl = ctx.structs.get(expr.name)
+        if decl is None:
+            raise UnsupportedError(f"неизвестный тип записи {expr.name!r}")
+        int_names = _int_field_names(decl)
+        provided = {}
+        for fname, fexpr in expr.fields:
+            if fname in int_names:
+                provided[fname] = self._as_lin(self.value(fexpr), fexpr)
+            else:
+                # Нецелевое поле не входит в линейный фрагмент, но вызовы
+                # внутри него всё равно должны дать свои обязательства.
+                self.register_calls(fexpr)
+        fields = {}
+        for fname in int_names:
+            fields[fname] = provided.get(
+                fname, Lin.var(f"{expr.name}${fname}$missing"))
+        if decl.invariant is not None:
+            # Инвариант типа при конкретных значениях полей: Γ ⊨ I[f := e].
+            inv_env = dict(fields)
+            goal = _Bool(_Lin(inv_env, inv_env, ctx)).boolean(decl.invariant)
+            ctx.obligations.append(
+                (list(ctx.facts), goal, f"инвариант типа {expr.name}"))
+        return _Struct(expr.name, fields)
+
+    def register_calls(self, expr) -> None:
+        """Зарегистрировать обязательства/факты вызовов в выражении."""
+        kind = type(expr).__name__
+        if kind == "Call":
+            self.lin(expr)
+        elif kind == "BinOp":
+            self.register_calls(expr.left)
+            self.register_calls(expr.right)
+        elif kind == "UnaryOp":
+            self.register_calls(expr.operand)
+        elif kind == "Paren":
+            self.register_calls(expr.inner)
+        elif kind == "Old":
+            self.register_calls(expr.inner)
+        elif kind == "FieldAccess":
+            self.register_calls(expr.obj)
+        elif kind == "Index":
+            self.register_calls(expr.obj)
+            self.register_calls(expr.index)
+        elif kind == "VecLit":
+            for item in expr.items:
+                self.register_calls(item)
+        elif kind == "StructLit":
+            for _, value in expr.fields:
+                self.register_calls(value)
+
+    def _call(self, call):
         """Вызов f(args): обязательство requires + факты ensures."""
         ctx = self.ctx
         if ctx is None:
@@ -192,13 +344,14 @@ class _Lin:
                 f"нет контракта вызываемой функции {name!r}")
         if len(call.args) != len(contract["params"]):
             raise UnsupportedError(f"вызов {name}: несовпадение арности")
-        arg_lins = [self.lin(a) for a in call.args]
-        pre_env = dict(zip(contract["params"], arg_lins))
+        arg_vals = [self.value(a) for a in call.args]
+        pre_env = dict(zip(contract["params"], arg_vals))
         post_env = {}
-        for p, a in zip(contract["params"], arg_lins):
-            post_env[p] = ctx.atom(p) if p in contract["reassigned"] else a
-        atom = ctx.atom(name)
-        post_env["result"] = atom
+        for p, a, pty in zip(contract["params"], arg_vals,
+                             contract["param_tys"]):
+            post_env[p] = ctx.fresh_value(pty, p) if p in contract["reassigned"] else a
+        result_val = ctx.fresh_value(contract["ret_ty"], name)
+        post_env["result"] = result_val
         if name in ctx.expanding:
             raise UnsupportedError(
                 f"рекурсивный контракт вызова {name!r}")
@@ -216,14 +369,15 @@ class _Lin:
                 ctx.facts.append(ens_parser.boolean(ens))
         finally:
             ctx.expanding.discard(name)
-        return atom
+        return result_val
 
 
 class _Bool:
     """Парсер булевых выражений из AST поверх подстановочного окружения.
 
     Повторяет `prover.parse_formula`, но атомы строятся через `_Lin`
-    с подстановкой; дополнительно поддерживает `old(<expr>)`.
+    с подстановкой; дополнительно поддерживает `old(<expr>)`, поля
+    записей и литералы записей.
     """
 
     def __init__(self, lin: _Lin):
@@ -267,7 +421,7 @@ def _subst_formula(f: Formula, env) -> Formula:
 
 
 def _subst_lin(l: Lin, env) -> Lin:
-    """Заменяет в Lin переменные на их значения из env."""
+    """Заменяет в Lin переменные на их значения из env (только Lin)."""
     out = Lin.zero()
     for v, c in l.coeffs:
         if v in env:
@@ -284,27 +438,28 @@ def _subst_lin(l: Lin, env) -> Lin:
 class _BodyWalker:
     """Сбор обязательств тела: пост-состояние, инварианты, вызовы, return.
 
-    Ведёт пост-состояние `post` (имя -> Lin) линейным кодом; в `while`
+    Ведёт пост-состояние `post` (имя -> Lin | _Struct); в `while`
     фиксирует invariant/cond и делает переменные, присвоенные в теле,
     непрозрачными после цикла (значение после n итераций линейно не
-    выражается — это и есть работа инварианта).
+    выражается — это и есть работа инварианта). Записи в состоянии
+    цикла — вне фрагмента.
     """
 
     def __init__(self, params, ctx):
         self.params = dict(params)   # пред-состояние (для old(...))
-        self.post = dict(params)     # имя -> Lin (пост-состояние)
+        self.post = dict(params)     # имя -> Lin | _Struct (пост-состояние)
         self.ctx = ctx
         self.invariants = []         # dict-и инвариантов циклов
-        self.ret = None              # Lin единственного return или None
+        self.ret = None              # значение единственного return или None
 
     # --- обход statements -------------------------------------------------
 
     def walk(self, stmts, in_loop: bool = False) -> None:
         for st in stmts:
             if isinstance(st, Let):
-                self.post[st.name] = self._lin(st.value)
+                self.post[st.name] = self._value(st.value)
             elif isinstance(st, Assign):
-                self.post[st.name] = self._lin(st.value)
+                self.post[st.name] = self._value(st.value)
             elif isinstance(st, Return):
                 if in_loop:
                     raise UnsupportedError(
@@ -313,13 +468,16 @@ class _BodyWalker:
                     raise UnsupportedError(
                         "несколько точек возврата не верифицируются")
                 if st.value is not None:
-                    self.ret = self._lin(st.value)
+                    self.ret = self._value(st.value)
             elif isinstance(st, While):
                 self._walk_while(st)
             elif isinstance(st, If):
                 raise UnsupportedError("ветвления не верифицируются")
             elif isinstance(st, For):
                 raise UnsupportedError("for не верифицируется")
+            elif isinstance(st, FieldAssign):
+                raise UnsupportedError(
+                    "присваивание полю в теле не верифицируется")
             elif isinstance(st, ExprStmt):
                 # Выражение-statement: на линейное состояние не влияет,
                 # но обязательства вызовов внутри него — влияют.
@@ -330,34 +488,15 @@ class _BodyWalker:
 
     def _walk_calls(self, expr) -> None:
         """Найти и проверить вызовы внутри statement-выражения."""
-        kind = type(expr).__name__
-        if kind == "Call":
-            self._lin(expr)  # регистрирует обязательства/факты вызова
-        elif kind == "BinOp":
-            self._walk_calls(expr.left)
-            self._walk_calls(expr.right)
-        elif kind == "UnaryOp":
-            self._walk_calls(expr.operand)
-        elif kind == "Paren":
-            self._walk_calls(expr.inner)
-        elif kind == "Old":
-            self._walk_calls(expr.inner)
-        elif kind == "FieldAccess":
-            self._walk_calls(expr.obj)
-        elif kind == "Index":
-            self._walk_calls(expr.obj)
-            self._walk_calls(expr.index)
-        elif kind == "VecLit":
-            for item in expr.items:
-                self._walk_calls(item)
-        elif kind == "StructLit":
-            for _, value in expr.fields:
-                self._walk_calls(value)
+        _Lin(self.post, self.params, self.ctx).register_calls(expr)
 
     def _walk_while(self, st) -> None:
         if st.invariant is None:
             raise UnsupportedError("цикл без инварианта не верифицируется")
         entry_env = dict(self.post)
+        if any(isinstance(v, _Struct) for v in entry_env.values()):
+            raise UnsupportedError(
+                "запись в состоянии цикла не верифицируется")
         # Символьное окружение: каждое имя — свободная переменная.
         # Инвариант — предикат над именами: сохранность доказывается
         # для произвольного состояния, удовлетворяющего I.
@@ -409,10 +548,10 @@ class _BodyWalker:
             if isinstance(st, Let):
                 if st.name not in declared:
                     declared[st.name] = env.get(st.name)
-                env[st.name] = self._lin_in(st.value, env)
+                env[st.name] = self._scalar_in(st.value, env)
             elif isinstance(st, Assign):
                 assigned.add(st.name)
-                env[st.name] = self._lin_in(st.value, env)
+                env[st.name] = self._scalar_in(st.value, env)
             elif isinstance(st, While):
                 raise UnsupportedError("вложенные циклы не верифицируются")
             elif isinstance(st, If):
@@ -422,6 +561,9 @@ class _BodyWalker:
             elif isinstance(st, Return):
                 raise UnsupportedError(
                     "return внутри цикла не верифицируется")
+            elif isinstance(st, FieldAssign):
+                raise UnsupportedError(
+                    "присваивание полю в цикле не верифицируется")
             elif isinstance(st, ExprStmt):
                 self._walk_calls(st.expr)
             else:
@@ -430,14 +572,18 @@ class _BodyWalker:
 
     # --- формулы ----------------------------------------------------------
 
-    def _lin(self, expr):
-        return _Lin(self.post, self.params, self.ctx).lin(expr)
+    def _value(self, expr):
+        return _Lin(self.post, self.params, self.ctx).value(expr)
 
-    def _lin_in(self, expr, env):
-        return _Lin(env, self.params, self.ctx).lin(expr)
+    def _scalar_in(self, expr, env) -> Lin:
+        """Значение в env, обязанное быть линейным (состояние цикла)."""
+        val = _Lin(env, self.params, self.ctx).value(expr)
+        if isinstance(val, _Struct):
+            raise UnsupportedError("запись в цикле не верифицируется")
+        return val
 
     def _boolean(self, expr, env) -> Formula:
-        return _Bool(_Lin(env, self.params)).boolean(expr)
+        return _Bool(_Lin(env, self.params, self.ctx)).boolean(expr)
 
 
 # ---------------------------------------------------------------------------
@@ -455,10 +601,25 @@ def obligation_of(fn, module=None) -> dict:
     Бросает `UnsupportedError`, если что-то вне разрешимого фрагмента.
     """
     contracts = _module_contracts(module)
-    params = {p.name: Lin.var(p.name) for p in fn.params}
-    # Вызовы в requires самой функции — вне фрагмента (ctx=None).
-    hyps = [_Bool(_Lin(params, params)).boolean(e) for e in fn.requires]
-    ctx = _CallContext(contracts)
+    structs = _module_structs(module)
+    params = _bind_params(fn, structs)
+    # Вызовы в requires самой функции — вне фрагмента (пустые контракты),
+    # но типы записей для доступа к полям доступны.
+    req_ctx = _CallContext({}, structs)
+    hyps = [_Bool(_Lin(params, params, req_ctx)).boolean(e)
+            for e in fn.requires]
+    # Инварианты типов параметров: корректное значение записи им
+    # удовлетворяет. Нелинейный инвариант пропускаем (неполнота, не звук).
+    for p in fn.params:
+        decl = structs.get(getattr(p.ty, "name", None))
+        if decl is None or decl.invariant is None:
+            continue
+        env = params[p.name].fields
+        try:
+            hyps.append(_Bool(_Lin(env, env, req_ctx)).boolean(decl.invariant))
+        except UnsupportedError:
+            continue
+    ctx = _CallContext(contracts, structs)
     ctx.facts = list(hyps)
     walker = _BodyWalker(params, ctx)
     walker.walk(fn.body)
@@ -494,7 +655,7 @@ def verify_function(module, fn) -> ProofResult:
         post_env["result"] = walker.ret  # None, если return-выражения нет
         goals = [_Bool(_Lin(post_env, walker.params, ctx)).boolean(e)
                  for e in obl["fn"].ensures]
-        # Обязательства вызовов: requires должны следовать из фактов.
+        # Обязательства вызовов и конструкторов: цели из снимков фактов.
         for snapshot, goal, label in ctx.obligations:
             if not prove(snapshot, goal):
                 return ProofResult(name, False,

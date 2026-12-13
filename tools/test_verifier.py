@@ -296,6 +296,72 @@ func stmt_bad(n: Int) -> Int
 """
 
 
+STRUCT_OK = """
+module t_struct_ok
+
+type Box invariant v >= 0 {
+  v: Int
+}
+
+func mk(n: Int) -> Box
+  effects: Pure
+  requires: n >= 0
+  ensures: result.v == n
+{
+    return Box { v: n }
+}
+
+func get(b: Box) -> Int
+  effects: Pure
+  requires: true
+  ensures: result == b.v
+{
+    return b.v
+}
+
+func nonneg_box(b: Box) -> Int
+  effects: Pure
+  requires: true
+  ensures: result >= 0
+{
+    return b.v
+}
+"""
+
+STRUCT_FAIL = """
+module t_struct_fail
+
+type Box invariant v >= 0 {
+  v: Int
+}
+
+func mk_bad(n: Int) -> Box
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return Box { v: n }
+}
+"""
+
+FIELD_ASSIGN = """
+module t_field_assign
+
+type Box invariant v >= 0 {
+  v: Int
+}
+
+func set(b: Box) -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    b.v = 5
+    return b.v
+}
+"""
+
+
 def test_simple_proven():
     mod, fn = _fn(NONNEG, "nonneg")
     r = verify_function(mod, fn)
@@ -413,6 +479,45 @@ def test_stmt_call():
     print("verifier: statement call ok")
 
 
+def test_struct_invariant_ok():
+    mod = _module(STRUCT_OK)
+    fns = {d.name: d for d in mod.decls if isinstance(d, Function)}
+    # Конструктор: n >= 0 доказывает инвариант Box; ensures result.v == n.
+    assert verify_function(mod, fns["mk"]).proven
+    # Поле параметра-записи: result == b.v.
+    assert verify_function(mod, fns["get"]).proven
+    # Инвариант типа-параметра даёт факт b.v >= 0.
+    assert verify_function(mod, fns["nonneg_box"]).proven
+    print("verifier: struct invariant proven ok")
+
+
+def test_struct_invariant_fail():
+    mod, fn = _fn(STRUCT_FAIL, "mk_bad")
+    r = verify_function(mod, fn)
+    assert not r.proven and "инвариант типа Box" in r.obligation, r
+    print("verifier: struct invariant unknown ok")
+
+
+def test_field_assign_unsupported():
+    mod, fn = _fn(FIELD_ASSIGN, "set")
+    r = verify_function(mod, fn)
+    assert not r.proven and "присваивание полю" in r.obligation, r
+    print("verifier: field assign unknown ok")
+
+
+def test_struct_modules():
+    # money.axiom: инвариант Money, конструктор zero и чтение поля cents.
+    money = load(ROOT / "examples" / "money.axiom")
+    results = {r.fn_name: r for r in verify_module(money)}
+    assert results["zero"].proven, results["zero"]
+    assert results["cents"].proven, results["cents"]
+    # main.axiom: через импорт money — все обязательства доказаны.
+    main_mod = load(ROOT / "examples" / "main.axiom")
+    for r in verify_module(main_mod):
+        assert r.proven, r
+    print("verifier: struct modules (money/main) ok")
+
+
 def test_demo_module():
     # demo.axiom: add и main доказуемы (main — через контракты add/fact),
     # fact — нелинейное умножение в теле (unknown).
@@ -440,6 +545,10 @@ def main():
     test_call_ensures_fact()
     test_call_reassigned_param_old()
     test_stmt_call()
+    test_struct_invariant_ok()
+    test_struct_invariant_fail()
+    test_field_assign_unsupported()
+    test_struct_modules()
     test_demo_module()
     print("ALL OK")
 

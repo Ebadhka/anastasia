@@ -11,27 +11,25 @@ import argparse
 import sys
 from pathlib import Path
 
-from .lexer import tokenize
-from .parser import parse, ParseError
+from .loader import ModuleError, load
 from .typer import check_module
 from .vm import AxiomError, interpret
 
 
-def read_source(path: Path) -> str:
-    return path.read_text(encoding="utf-8")
+def load_module(path: str):
+    """Прочитать модуль со всеми транзитивными импортами.
+
+    Бросает `ModuleError`, если файл не найден, в lex/parse или
+    разрешении импорта обнаружена ошибка.
+    """
+    return load(path)
 
 
 def cmd_run(args: argparse.Namespace) -> int:
-    src = read_source(Path(args.file))
-    result = tokenize(src)
-    if result.errors:
-        for e in result.errors:
-            print(f"lex error {e.line}:{e.col}: {e.message}", file=sys.stderr)
-        return 1
     try:
-        module = parse(result.tokens, src)
-    except ParseError as e:
-        print(f"parse error {e.line}:{e.col}: {e}", file=sys.stderr)
+        module = load_module(args.file)
+    except ModuleError as e:
+        print(f"module error: {e}", file=sys.stderr)
         return 1
     try:
         value = interpret(module, entry=args.entry)
@@ -43,16 +41,10 @@ def cmd_run(args: argparse.Namespace) -> int:
 
 
 def cmd_check(args: argparse.Namespace) -> int:
-    src = read_source(Path(args.file))
-    result = tokenize(src)
-    if result.errors:
-        for e in result.errors:
-            print(f"lex error {e.line}:{e.col}: {e.message}", file=sys.stderr)
-        return 1
     try:
-        module = parse(result.tokens, src)
-    except ParseError as e:
-        print(f"parse error {e.line}:{e.col}: {e}", file=sys.stderr)
+        module = load_module(args.file)
+    except ModuleError as e:
+        print(f"module error: {e}", file=sys.stderr)
         return 1
     diags = check_module(module)
     errors = [d for d in diags if not d.warning]
@@ -69,16 +61,10 @@ def cmd_check(args: argparse.Namespace) -> int:
 
 
 def cmd_rust(args: argparse.Namespace) -> int:
-    src = read_source(Path(args.file))
-    result = tokenize(src)
-    if result.errors:
-        for e in result.errors:
-            print(f"lex error {e.line}:{e.col}: {e.message}", file=sys.stderr)
-        return 1
     try:
-        module = parse(result.tokens, src)
-    except ParseError as e:
-        print(f"parse error {e.line}:{e.col}: {e}", file=sys.stderr)
+        module = load_module(args.file)
+    except ModuleError as e:
+        print(f"module error: {e}", file=sys.stderr)
         return 1
     from .rust import transpile
     out = transpile(module, entry=args.entry)

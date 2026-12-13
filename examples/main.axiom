@@ -1,0 +1,13 @@
+module main
+
+import money
+
+// Точка входа: использует доменный тип и функции модуля money.
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: result == 0
+{
+    let m: money.Money = money.zero()
+    return money.cents(m)
+}

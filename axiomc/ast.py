@@ -59,6 +59,7 @@ class Expr:
 class Import:
     module: str
     alias: Optional[str] = None
+    span: tuple = ()  # (line, col) — позиция токена имени модуля
 
 
 @dataclass

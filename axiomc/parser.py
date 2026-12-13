@@ -93,8 +93,22 @@ class Parser:
             start = self.peek()
             if self.at_kw("import"):
                 self.next()
-                mod = self.next().text
-                decls.append(Import(mod))
+                mod_tok = self.next()
+                if mod_tok.kind != "NAME":
+                    raise ParseError(
+                        f"ожидалось имя модуля, получено {mod_tok.text!r}",
+                        mod_tok.line, mod_tok.col)
+                alias = None
+                if self.at_kw("as"):
+                    self.next()
+                    alias_tok = self.next()
+                    if alias_tok.kind not in ("NAME", "KW"):
+                        raise ParseError(
+                            f"ожидался псевдоним после 'as', получено {alias_tok.text!r}",
+                            alias_tok.line, alias_tok.col)
+                    alias = alias_tok.text
+                decls.append(Import(mod_tok.text, alias,
+                                    (mod_tok.line, mod_tok.col)))
             elif self.at_kw("func"):
                 decls.append(self._mark(self.parse_func(), start))
             elif self.at_kw("enum"):
@@ -281,6 +295,17 @@ class Parser:
         tok = self.next()
         if tok.kind not in ("NAME", "KW"):
             raise ParseError("ожидалось имя типа", tok.line, tok.col)
+        name = tok.text
+        # Квалифицированные имена типов: `money.Money`, `geom.Point`.
+        # Точка в имени типа — синтаксическая часть имени, а не оператор;
+        # парсер не различает их без явного разбора цепочки.
+        while self.at("PUNCT", "."):
+            self.next()
+            part = self.next()
+            if part.kind != "NAME":
+                raise ParseError(
+                    "ожидалось имя после '.' в имени типа", part.line, part.col)
+            name = name + "." + part.text
         args = []
         if self.at("PUNCT", "<"):
             self.next()
@@ -289,7 +314,7 @@ class Parser:
                 self.next()
                 args.append(self.parse_type())
             self.expect_punct(">")
-        return TypeRef(tok.text, args)
+        return TypeRef(name, args)
 
     # ------------------------------------------------------------------ block
     def parse_block(self):

@@ -1,0 +1,25 @@
+module money
+
+// Доменный тип с инвариантом.
+type Money invariant amount >= 0 {
+  amount: Int
+  currency: Str
+}
+
+// Конструктор нулевого значения.
+func zero() -> Money
+  effects: Pure
+  requires: true
+  ensures: result.amount == 0
+{
+  return Money { amount: 0, currency: "" }
+}
+
+// Копейки как целое.
+func cents(m: Money) -> Int
+  effects: Pure
+  requires: true
+  ensures: result == m.amount
+{
+  return m.amount
+}

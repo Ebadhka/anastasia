@@ -645,6 +645,18 @@ func fact(n: Int) -> Int
     }
     return n + fact(n - 1)
 }
+
+func sum_to(n: Int) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: result >= 0
+  measure: n
+{
+    if n == 0 {
+        return 0
+    }
+    return n + sum_to(n - 1)
+}
 """
 
 RECURSIVE_NO_MEASURE = """
@@ -1046,6 +1058,9 @@ def test_recursive_measured_proven():
     # Рекурсия с measure: само-вызов законен при убывании меры,
     # неотрицательность меры — отдельная FM-цель (B21.2).
     mod, fn = _fn(RECURSIVE_MEASURED, "fact")
+    r = verify_function(mod, fn)
+    assert r.proven, r
+    mod, fn = _fn(RECURSIVE_MEASURED, "sum_to")
     r = verify_function(mod, fn)
     assert r.proven, r
     print("verifier: recursive measured proven ok")

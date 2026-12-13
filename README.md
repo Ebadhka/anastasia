@@ -112,13 +112,15 @@ OP/
         (тайпер, docs 02 §1)
   - [x] Предикаты `requires` / `ensures` обязаны быть Bool
         (тайпер, docs 04 §2.1–2.2)
-  - [x] CLI `run` / `rust` / `check` (`axiomc/cli.py`)
+  - [x] CLI `run` / `rust` / `check` / `verify` (`axiomc/cli.py`)
   - [x] Модули и `import` — слияние AST в загрузчике (`axiomc/loader.py`, docs 02 §3)
   - [x] Rust-бэкенд: `ensures` на каждом пути возврата функции, включая
         ранние `return` и fall-through (`axiomc/rust.py`)
   - [~] Частичная самодостаточность — пример-лексер на Axiom (`examples/lexer.axiom`),
         семантика совпадает с эталонной (`tools/test_selfhost_lexer.py`)
-  - [ ] Доказательственный верификатор смысловых предикатов
+  - [x] Доказательственный верификатор смысловых предикатов
+        (`axiomc/verifier.py`, CLI `verify`: requires/ensures, result/old,
+        инварианты циклов; линейная арифметика + Фурье–Моцкин)
 - [~] Фаза 3 — тулинг и examples
   - [x] Тесты: чекер, эффекты, VM-контракты, VM-vs-Rust (enum/Option/ranges/indexing/invariants)
   - [x] Golden-тесты кодогенерации (`tools/test_emit_snapshot.py`, снимки в `tools/golden/`)

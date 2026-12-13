@@ -4,6 +4,7 @@
 run и rust сверяются между собой (VM и Rust-бэкенд должны дать один
 результат); rust-часть пропускается, если rustc недоступен.
 """
+import os
 import shutil
 import subprocess
 import sys
@@ -15,10 +16,11 @@ DEMO = ROOT / "examples" / "demo.axiom"
 
 
 def run_cli(args):
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")
     return subprocess.run(
         [sys.executable, "-m", "axiomc.cli", *args],
         capture_output=True, text=True, encoding="utf-8",
-        cwd=str(ROOT),
+        cwd=str(ROOT), env=env,
     )
 
 
@@ -38,7 +40,39 @@ def main() -> int:
     vm_out = proc.stdout.strip()
     print(f"PASS: run -> {vm_out!r}")
 
-    # 3. rust: транслировать, скомпилировать, сравнить вывод с VM
+    # 3. verify: доказательство обязательств (demo: add доказан,
+    #    fact и main — вне разрешимого фрагмента => unknown).
+    proc = run_cli(["verify", str(DEMO)])
+    if proc.returncode != 1:
+        print("FAIL: verify demo вернул", proc.returncode,
+              proc.stdout, proc.stderr)
+        return 1
+    if "proven  add" not in proc.stdout or "unknown fact" not in proc.stdout:
+        print("FAIL: verify demo неверный вывод:", proc.stdout)
+        return 1
+    print("PASS: verify demo")
+    proven_src = """
+module t_verify_ok
+
+func nonneg(n: Int) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: result >= 0
+{
+    return n
+}
+"""
+    with tempfile.TemporaryDirectory() as tmp:
+        src = Path(tmp) / "ok.axiom"
+        src.write_text(proven_src, encoding="utf-8")
+        proc = run_cli(["verify", str(src)])
+        if proc.returncode != 0 or "доказано 1, неизвестно 0" not in proc.stdout:
+            print("FAIL: verify ok вернул", proc.returncode,
+                  proc.stdout, proc.stderr)
+            return 1
+    print("PASS: verify ok")
+
+    # 4. rust: транслировать, скомпилировать, сравнить вывод с VM
     rustc = shutil.which("rustc")
     if rustc is None:
         print("SKIP: rustc не найден")

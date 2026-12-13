@@ -1,9 +1,10 @@
 """CLI языка Axiom: запуск интерпретатора и (позже) трансляции в Rust.
 
 Использование:
-    python -m axiomc.cli run   <file.axiom> [--entry main]
-    python -m axiomc.cli rust  <file.axiom> [-o out.rs]
-    python -m axiomc.cli check <file.axiom>
+    python -m axiomc.cli run    <file.axiom> [--entry main]
+    python -m axiomc.cli rust   <file.axiom> [-o out.rs]
+    python -m axiomc.cli check  <file.axiom>
+    python -m axiomc.cli verify <file.axiom>
 """
 from __future__ import annotations
 
@@ -60,6 +61,26 @@ def cmd_check(args: argparse.Namespace) -> int:
     return 1
 
 
+def cmd_verify(args: argparse.Namespace) -> int:
+    try:
+        module = load_module(args.file)
+    except ModuleError as e:
+        print(f"module error: {e}", file=sys.stderr)
+        return 1
+    from .verifier import verify_module
+    results = verify_module(module)
+    proven = 0
+    for r in results:
+        status = "proven " if r.proven else "unknown"
+        print(f"{status} {r.fn_name}: {r.obligation}")
+        if r.proven:
+            proven += 1
+    unknown = len(results) - proven
+    print(f"verification: {len(results)} обязательств, "
+          f"доказано {proven}, неизвестно {unknown}")
+    return 0 if unknown == 0 else 1
+
+
 def cmd_rust(args: argparse.Namespace) -> int:
     try:
         module = load_module(args.file)
@@ -87,6 +108,11 @@ def build_parser() -> argparse.ArgumentParser:
     check = sub.add_parser("check", help="статическая проверка типов")
     check.add_argument("file")
     check.set_defaults(func=cmd_check)
+
+    verify = sub.add_parser("verify",
+                            help="доказать обязательства requires/ensures")
+    verify.add_argument("file")
+    verify.set_defaults(func=cmd_verify)
 
     rust = sub.add_parser("rust", help="транслировать в Rust")
     rust.add_argument("file")

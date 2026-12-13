@@ -30,7 +30,8 @@ Docs 05 §6: слои 1–2 работают; слой 3 — «доказате�
       `ensures` как цели, подстановка `result`/`old()`, инварианты циклов
       (инициализация + сохранность); тесты `tools/test_verifier.py`, в т.ч.
       на `examples/demo.axiom`.
-- [ ] B13.3: CLI `axiomc verify <file>` + smoke-тест + документация.
+- [x] B13.3: CLI `axiomc verify <file>` (`axiomc/cli.py`), smoke-тест
+      (`tools/test_cli.py`), документация (docs/05 §6, README).
 
 ## Критерии
 

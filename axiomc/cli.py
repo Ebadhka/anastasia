@@ -3,8 +3,9 @@
 Использование:
     python -m axiomc.cli run    <file.axiom> [--entry main]
     python -m axiomc.cli rust   <file.axiom> [-o out.rs]
-    python -m axiomc.cli check  <file.axiom>
-    python -m axiomc.cli verify <file.axiom>
+    python -m axiomc.cli check  <file.axiom> [--json]
+    python -m axiomc.cli verify <file.axiom> [--json]
+    python -m axiomc.cli lsp    (stdio JSON-RPC для редакторов)
 """
 from __future__ import annotations
 
@@ -110,6 +111,11 @@ def cmd_rust(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_lsp(args: argparse.Namespace) -> int:
+    from .lsp import serve
+    return serve()
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="axiomc", description="Axiom Compiler")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -138,6 +144,10 @@ def build_parser() -> argparse.ArgumentParser:
     rust.add_argument("-o", "--output", default=None,
                       help="записать в файл вместо stdout")
     rust.set_defaults(func=cmd_rust)
+
+    lsp = sub.add_parser("lsp",
+                         help="LSP-сервер для редакторов (stdio)")
+    lsp.set_defaults(func=cmd_lsp)
 
     return p
 

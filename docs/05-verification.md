@@ -159,6 +159,12 @@
 числе тестами верификатора (`tools/test_verifier.py`) и smoke-тестом
 CLI (`tools/test_cli.py`).
 
+**Интеграция с редакторами** (B14): диагностики всех слоёв выдаются в
+едином машиночитаемом формате `{file, line, col, severity, source,
+message}` — флаги `--json` у `check` и `verify` (`axiomc/diagnostics.py`),
+а также LSP-сервер `python -m axiomc.cli lsp` (`axiomc/lsp.py`, stdio
+JSON-RPC: `initialize`, `didOpen`/`didChange` → `publishDiagnostics`).
+
 ---
 
 ## Итог фазы 1

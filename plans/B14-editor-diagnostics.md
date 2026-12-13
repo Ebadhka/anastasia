@@ -23,9 +23,9 @@ README, фаза 3: последний незакрытый пункт — «р�
 - [x] B14.1: `axiomc/diagnostics.py` — единый формат + JSON; флаги
       `--json` у `check` и `verify`; юнит-тесты и CLI-смоук
       (`tools/test_diagnostics.py`).
-- [ ] B14.2: минимальный LSP-сервер (`axiomc lsp`, stdio JSON-RPC):
+- [x] B14.2: минимальный LSP-сервер (`axiomc lsp`, stdio JSON-RPC):
       `initialize` / `didOpen` / `didChange` → `publishDiagnostics`;
-      смоук-тест протокола.
+      смоук-тест протокола (`tools/test_lsp.py`).
 
 ## Критерии
 

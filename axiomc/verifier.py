@@ -241,15 +241,12 @@ class _BodyWalker:
         self._track_assignments(st.body, step_env, assigned, declared)
         # I′ — формула инварианта с подстановкой выражений step_env.
         inv_post = _subst_formula(inv, step_env)
-        self.invariants.append({
-            "inv": inv,
-            "cond": cond,
-            "entry_env": entry_env,
-            "inv_post": inv_post,
-        })
         # После цикла: присвоенные имена становятся непрозрачными.
+        # Имена уникальны для каждого цикла: иначе инварианты разных
+        # циклов склеились бы на одном атоме (незвукo).
+        tag = len(self.invariants)
         for name in assigned:
-            self.post[name] = Lin.var(f"{name}$opaque")
+            self.post[name] = Lin.var(f"{name}$opaque{tag}")
         for name, val in step_env.items():
             if name not in assigned and name not in declared:
                 self.post[name] = val
@@ -259,6 +256,16 @@ class _BodyWalker:
                 self.post.pop(name, None)
             else:
                 self.post[name] = prev
+        # Факт на выходе цикла — I в состоянии непосредственно после
+        # цикла (не в финальном состоянии функции!).
+        exit_form = _subst_formula(inv, self.post)
+        self.invariants.append({
+            "inv": inv,
+            "cond": cond,
+            "entry_env": entry_env,
+            "inv_post": inv_post,
+            "exit_form": exit_form,
+        })
 
     def _track_assignments(self, stmts, env, assigned, declared) -> None:
         """Присвоения в env; If/For/вложенный While/Return — ошибка."""
@@ -325,25 +332,26 @@ def verify_function(module, fn) -> ProofResult:
     try:
         obl = obligation_of(fn)
         walker = obl["walker"]
+        # Факты: requires и выходные инварианты уже проверенных циклов.
+        facts = list(obl["hyps"])
         # Инварианты циклов: инициализация (при известных значениях
         # входа) + сохранность для произвольного состояния, где I верен.
         for inv in walker.invariants:
             entry = _subst_formula(inv["inv"], inv["entry_env"])
-            if not prove(obl["hyps"], entry):
+            if not prove(facts, entry):
                 return ProofResult(
                     name, False, "инициализация инварианта не доказана", span)
-            if not prove([inv["inv"], inv["cond"]], inv["inv_post"]):
+            if not prove(facts + [inv["inv"], inv["cond"]], inv["inv_post"]):
                 return ProofResult(
                     name, False, "сохранность инварианта не доказана", span)
-        # Цели: ensures в пост-состоянии + гипотезы инвариантов на выходе.
+            facts.append(inv["exit_form"])
+        # Цели: ensures в пост-состоянии.
         post_env = dict(walker.post)
         post_env["result"] = walker.ret  # None, если return-выражения нет
         goals = [_Bool(_Lin(post_env, walker.params)).boolean(e)
                  for e in obl["fn"].ensures]
-        inv_hyps = [_subst_formula(inv["inv"], walker.post)
-                    for inv in walker.invariants]
         for g in goals:
-            if not prove(obl["hyps"] + inv_hyps, g):
+            if not prove(facts, g):
                 return ProofResult(name, False,
                                    "обязательство ensures не доказано", span)
     except UnsupportedError as e:

@@ -171,8 +171,15 @@ def serve(stdin=None, stdout=None) -> int:
         write_message(stdout, obj)
 
     while True:
-        message = read_message(stdin)
+        try:
+            message = read_message(stdin)
+        except Exception as e:  # разсинхронизированный поток — выходим
+            print(f"lsp: bad message framing: {e}", file=sys.stderr)
+            return 1
         if message is None:
             return 0
-        if not handle(message, send):
-            return 0
+        try:
+            if not handle(message, send):
+                return 0
+        except Exception as e:  # один документ не роняет сервер
+            print(f"lsp: internal error: {e}", file=sys.stderr)

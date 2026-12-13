@@ -145,6 +145,45 @@ func use(n: Int) -> Int
 }
 """
 
+TWO_LOOPS = """
+module t_two_loops
+
+func two_loops(n: Int) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: result >= 0
+{
+    var i: Int = 0
+    var acc: Int = 0
+    while i < n invariant i >= 0 and acc >= 0 {
+        acc = acc + 0
+        i = i + 1
+    }
+    var j: Int = 0
+    while j < n invariant j >= 0 and i >= 0 {
+        j = j + 1
+    }
+    return i
+}
+"""
+
+STALE = """
+module t_stale
+
+func stale(n: Int) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: result >= 0
+{
+    var i: Int = 0
+    while i < n invariant i >= 0 {
+        i = i + 1
+    }
+    i = -5
+    return i
+}
+"""
+
 
 def test_simple_proven():
     mod, fn = _fn(NONNEG, "nonneg")
@@ -204,6 +243,24 @@ def test_unsupported():
     print("verifier: unsupported unknown ok")
 
 
+def test_two_loops():
+    # Инвариант второго цикла опирается на факт выхода первого;
+    # opaque-имена циклов не склеиваются.
+    mod, fn = _fn(TWO_LOOPS, "two_loops")
+    r = verify_function(mod, fn)
+    assert r.proven, r
+    print("verifier: two loops ok")
+
+
+def test_stale_exit_fact():
+    # Факт инварианта относится к выходу из цикла, а не к финальному
+    # состоянию: i = -5 после цикла не должен «доказывать» result >= 0.
+    mod, fn = _fn(STALE, "stale")
+    r = verify_function(mod, fn)
+    assert not r.proven, r
+    print("verifier: stale exit fact unknown ok")
+
+
 def test_demo_module():
     # demo.axiom: add доказуем (result == a + b), fact — нелинейное
     # умножение в теле (unknown), main — вызовы (unknown).
@@ -223,6 +280,8 @@ def main():
     test_loop_proven()
     test_loop_bad_init()
     test_loop_bad_preservation()
+    test_two_loops()
+    test_stale_exit_fact()
     test_unsupported()
     test_demo_module()
     print("ALL OK")

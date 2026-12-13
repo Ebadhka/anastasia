@@ -163,6 +163,10 @@ def cmp_formula(op: str, left: Lin, right: Lin) -> Formula:
 
 def negate(f: Formula) -> Formula:
     """Отрицание формулы в ННФ: отрицание поднимается до атомов."""
+    if f.tag == "true":
+        return Formula("false")
+    if f.tag == "false":
+        return Formula("true")
     if f.tag == "cmp":
         flip = {"<": ">=", "<=": ">", ">": "<=",
                 ">=": "<", "==": "!=", "!=": "=="}[f.op]
@@ -228,6 +232,10 @@ def to_dnf(f: Formula, limit: int = 64) -> List[List[Formula]]:
     """
     if f.tag == "cmp":
         return [[f]]
+    if f.tag == "true":
+        return [[]]      # тавтология: ни одного ограничения
+    if f.tag == "false":
+        return []        # противоречие: ни одной выполнимой ветви
     if f.tag == "not":
         return to_dnf(negate(f.args[0]), limit)
     if f.tag == "and":

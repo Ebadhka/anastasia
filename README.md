@@ -120,7 +120,7 @@ OP/
         (тайпер, docs 02 §1)
   - [x] Предикаты `requires` / `ensures` обязаны быть Bool
         (тайпер, docs 04 §2.1–2.2)
-  - [x] CLI `run` / `rust` / `check` / `verify` (`axiomc/cli.py`)
+  - [x] CLI `run` / `rust` / `check` / `verify` / `lsp` (`axiomc/cli.py`)
   - [x] Модули и `import` — слияние AST в загрузчике (`axiomc/loader.py`, docs 02 §3)
   - [x] Rust-бэкенд: `ensures` на каждом пути возврата функции, включая
         ранние `return` и fall-through (`axiomc/rust.py`)

@@ -140,6 +140,9 @@ OP/
         честный `unknown`; `axiomc/verifier.py`)
   - [x] Деление/остаток `n / k`, `n % k` при целом `k` в линейном
         фрагменте (аксиома усечения к нулю; звук над ℚ; `axiomc/verifier.py`)
+  - [x] Ветвление `if`/`else` (path-sensitivity): каждая ветвь — путь
+        исполнения со своими фактами, проверяются оба `ensures`
+        (`axiomc/verifier.py`)
 - [x] Фаза 3 — тулинг и examples
   - [x] Тесты: чекер, эффекты, VM-контракты, VM-vs-Rust (enum/Option/ranges/indexing/invariants)
   - [x] Golden-тесты кодогенерации (`tools/test_emit_snapshot.py`, снимки в `tools/golden/`)

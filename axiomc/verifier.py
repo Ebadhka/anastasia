@@ -346,7 +346,8 @@ class _CallContext:
         self.fresh = 0
         self.expanding = set()                # защита от рекурсии контрактов
         self.tainted = set()                  # ref записей, изменённых вызовом
-        self.div_cache = {}                   # ключ (числитель, k) -> атом q
+        self.div_cache = {}                   # ключ (числитель, k) -> (q, axiom)
+        self.mod_cache = {}                   # ключ -> аксиома диапазона остатка
 
     def fresh_value(self, ty, base: str):
         """Свежее значение объявленного типа `ty` (атомы/поля-атомы)."""
@@ -473,15 +474,17 @@ class _Lin:
         cache = self.ctx.div_cache
         key = (numer.coeffs, numer.const, k)
         if key in cache:
-            return Lin.var(cache[key])
+            name, axiom = cache[key]
+            if axiom not in self.ctx.facts:
+                self.ctx.facts.append(axiom)
+            return Lin.var(name)
         # Имя глобально уникально: контексты requires и тела не должны
         # столкнуться на одном атоме для разных числителей.
         name = f"quot${_next_ref()}"
-        cache[key] = name
         q = Lin.var(name)
         kq = q.scaled(k)
         n = numer
-        self.ctx.facts.append(Formula("or", [
+        axiom = Formula("or", [
             Formula("and", [
                 cmp_formula(">=", n, Lin.const(0)),
                 cmp_formula("<=", kq, n),
@@ -492,7 +495,10 @@ class _Lin:
                 cmp_formula("<=", kq.subtracted(Lin.const(k - 1)), n),
                 cmp_formula("<=", n, kq),
             ]),
-        ]))
+        ])
+        cache[key] = (name, axiom)
+        if axiom not in self.ctx.facts:
+            self.ctx.facts.append(axiom)
         return q
 
     def _mod(self, numer: Lin, divisor: Lin, expr) -> Lin:
@@ -507,14 +513,20 @@ class _Lin:
         ak = abs(k)
         if ak <= 8:
             # Точный диапазон остатка: |r| < |k|, знак r = знак n.
-            pos = [cmp_formula("==", r, Lin.const(i)) for i in range(ak)]
-            neg = [cmp_formula("==", r, Lin.const(-i)) for i in range(ak)]
-            self.ctx.facts.append(Formula("or", [
-                Formula("and", [cmp_formula(">=", numer, Lin.const(0)),
-                                Formula("or", pos)]),
-                Formula("and", [cmp_formula("<", numer, Lin.const(0)),
-                                Formula("or", neg)]),
-            ]))
+            key = (numer.coeffs, numer.const, k)
+            axiom = self.ctx.mod_cache.get(key)
+            if axiom is None:
+                pos = [cmp_formula("==", r, Lin.const(i)) for i in range(ak)]
+                neg = [cmp_formula("==", r, Lin.const(-i)) for i in range(ak)]
+                axiom = Formula("or", [
+                    Formula("and", [cmp_formula(">=", numer, Lin.const(0)),
+                                    Formula("or", pos)]),
+                    Formula("and", [cmp_formula("<", numer, Lin.const(0)),
+                                    Formula("or", neg)]),
+                ])
+                self.ctx.mod_cache[key] = axiom
+            if axiom not in self.ctx.facts:
+                self.ctx.facts.append(axiom)
         return r
 
     # --- спецформы --------------------------------------------------------
@@ -701,6 +713,20 @@ def _subst_lin(l: Lin, env) -> Lin:
     return out.added(Lin.const(l.const))
 
 
+@dataclass
+class _Outcome:
+    """Итог одного пути исполнения: состояние, факты, возврат.
+
+    `done=True` — путь завершён `return`; `done=False` — блок закончился
+    без возврата (продолжение следует за `if`).
+    """
+
+    env: dict
+    facts: list
+    ret: object
+    done: bool
+
+
 # ---------------------------------------------------------------------------
 # Обход тела функции
 # ---------------------------------------------------------------------------
@@ -717,32 +743,40 @@ class _BodyWalker:
 
     def __init__(self, params, ctx):
         self.params = dict(params)   # пред-состояние (для old(...))
-        self.post = dict(params)     # имя -> Lin | _Struct (пост-состояние)
+        self.post = dict(params)     # текущее состояние пути (Lin | _Struct)
         self.ctx = ctx
         self.invariants = []         # dict-и инвариантов циклов
-        self.ret = None              # значение единственного return или None
+        self.outcomes = []           # List[_Outcome] — пути исполнения
+        self.max_paths = 64          # предел разветвления
 
     # --- обход statements -------------------------------------------------
 
-    def walk(self, stmts, in_loop: bool = False) -> None:
-        for st in stmts:
+    def walk(self, stmts) -> None:
+        """Выполнить тело: набор путей исполнения в `self.outcomes`."""
+        self.outcomes = self._exec(list(stmts), dict(self.params),
+                                   list(self.ctx.facts))
+
+    def _exec(self, stmts, env, facts):
+        """Выполнить блок из состояния (env, facts) -> List[_Outcome].
+
+        `If` разветвляет пути; ветвь, не завершённая `return`, продолжает
+        выполнение с последующими statement'ами.
+        """
+        self.post = env
+        self.ctx.facts = facts
+        for i, st in enumerate(stmts):
             if isinstance(st, Let):
                 self.post[st.name] = self._value(st.value)
             elif isinstance(st, Assign):
                 self.post[st.name] = self._value(st.value)
             elif isinstance(st, Return):
-                if in_loop:
-                    raise UnsupportedError(
-                        "return внутри цикла не верифицируется")
-                if self.ret is not None:
-                    raise UnsupportedError(
-                        "несколько точек возврата не верифицируются")
-                if st.value is not None:
-                    self.ret = self._value(st.value)
+                val = None if st.value is None else self._value(st.value)
+                return [_Outcome(dict(self.post), list(self.ctx.facts),
+                                 val, True)]
             elif isinstance(st, While):
                 self._walk_while(st)
             elif isinstance(st, If):
-                raise UnsupportedError("ветвления не верифицируются")
+                return self._exec_if(st, stmts[i + 1:])
             elif isinstance(st, For):
                 raise UnsupportedError("for не верифицируется")
             elif isinstance(st, FieldAssign):
@@ -754,6 +788,27 @@ class _BodyWalker:
             else:
                 raise UnsupportedError(
                     f"конструкция не верифицируется: {type(st).__name__}")
+        return [_Outcome(dict(self.post), list(self.ctx.facts), None, False)]
+
+    def _exec_if(self, st, rest):
+        """Разветвить на then/else; незавершённые ветви продолжить в rest."""
+        base_env = dict(self.post)
+        cond = self._boolean(st.cond, base_env)
+        base_facts = list(self.ctx.facts)  # плюс аксиомы деления из cond
+        then_outs = self._exec(st.then_branch, dict(base_env),
+                               base_facts + [cond])
+        else_outs = self._exec(st.else_branch, dict(base_env),
+                               base_facts + [negate(cond)])
+        results = []
+        for out in then_outs + else_outs:
+            if out.done:
+                results.append(out)
+            else:
+                results.extend(self._exec(rest, dict(out.env),
+                                          list(out.facts)))
+            if len(results) > self.max_paths:
+                raise UnsupportedError("слишком много ветвей исполнения")
+        return results
 
     def _walk_calls(self, expr, env=None) -> None:
         """Найти и проверить вызовы внутри statement-выражения.
@@ -809,6 +864,7 @@ class _BodyWalker:
             raise UnsupportedError(
                 "деление/остаток в цикле не верифицируется")
         entry_env = dict(self.post)
+        entry_facts = list(self.ctx.facts)
         if any(isinstance(v, _Struct) for v in entry_env.values()):
             raise UnsupportedError(
                 "запись в состоянии цикла не верифицируется")
@@ -853,9 +909,12 @@ class _BodyWalker:
             "inv": inv,
             "cond": cond,
             "entry_env": entry_env,
+            "entry_facts": entry_facts,
             "inv_post": inv_post,
             "exit_form": exit_form,
         })
+        # Выходной факт доступен последующему коду этого пути.
+        self.ctx.facts.append(exit_form)
 
     def _track_assignments(self, stmts, env, assigned, declared) -> None:
         """Присвоения в env; If/For/вложенный While/Return — ошибка."""
@@ -955,32 +1014,47 @@ def verify_function(module, fn) -> ProofResult:
         obl = obligation_of(fn, module)
         walker = obl["walker"]
         ctx = obl["ctx"]
-        facts = ctx.facts  # живой список: вызовы добавляют факты
-        # Инварианты циклов: инициализация (при известных значениях
-        # входа) + сохранность для произвольного состояния, где I верен.
+        # Инварианты циклов: инициализация под фактами входа в цикл и
+        # сохранность I ∧ cond ⇒ I′ (I′ — подстановка одного витка).
         for inv in walker.invariants:
+            entry_facts = inv["entry_facts"]
             entry = _subst_formula(inv["inv"], inv["entry_env"])
-            if not prove(facts, entry):
+            if not prove(entry_facts, entry):
                 return ProofResult(
                     name, False, "инициализация инварианта не доказана", span)
-            if not prove(facts + [inv["inv"], inv["cond"]], inv["inv_post"]):
+            if not prove(entry_facts + [inv["inv"], inv["cond"]],
+                         inv["inv_post"]):
                 return ProofResult(
                     name, False, "сохранность инварианта не доказана", span)
-            facts.append(inv["exit_form"])
-        # Цели: ensures в пост-состоянии (+ вызовы внутри ensures).
-        post_env = dict(walker.post)
-        post_env["result"] = walker.ret  # None, если return-выражения нет
-        goals = [_Bool(_Lin(post_env, walker.params, ctx)).boolean(e)
-                 for e in obl["fn"].ensures]
-        # Обязательства вызовов и конструкторов: цели из снимков фактов.
+        # Цели ensures — по каждому пути исполнения. Вычисляем все цели
+        # до проверки обязательств: вызовы внутри ensures регистрируют
+        # обязательства (их requires нельзя пропустить — иначе незвучно).
+        if not walker.outcomes:
+            raise UnsupportedError("у функции нет путей исполнения")
+        pending = []
+        for out in walker.outcomes:
+            saved = ctx.facts
+            ctx.facts = out.facts
+            try:
+                post_env = dict(out.env)
+                post_env["result"] = out.ret  # None, если return нет
+                goals = [_Bool(_Lin(post_env, walker.params, ctx)).boolean(e)
+                         for e in obl["fn"].ensures]
+            finally:
+                ctx.facts = saved
+            pending.append((out, goals))
+        # Обязательства вызовов и конструкторов (включая вызовы в ensures):
+        # снимки фактов на момент вызова.
         for snapshot, goal, label in ctx.obligations:
             if not prove(snapshot, goal):
                 return ProofResult(name, False,
                                    f"{label} не доказано", span)
-        for g in goals:
-            if not prove(facts, g):
-                return ProofResult(name, False,
-                                   "обязательство ensures не доказано", span)
+        for out, goals in pending:
+            for g in goals:
+                if not prove(out.facts, g):
+                    return ProofResult(name, False,
+                                       "обязательство ensures не доказано",
+                                       span)
     except UnsupportedError as e:
         return ProofResult(name, False,
                            f"вне разрешимого фрагмента: {e}", span)

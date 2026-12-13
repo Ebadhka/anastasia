@@ -533,6 +533,136 @@ func loop_call(n: Int) -> Int
 }
 """
 
+IF_OK = """
+module t_if_ok
+
+func abs(n: Int) -> Int
+  effects: Pure
+  requires: true
+  ensures: result >= 0 and (result == n or result == -n)
+{
+    if n >= 0 {
+        return n
+    } else {
+        return -n
+    }
+}
+
+func max(a: Int, b: Int) -> Int
+  effects: Pure
+  requires: true
+  ensures: result >= a and result >= b and (result == a or result == b)
+{
+    if a >= b {
+        return a
+    } else {
+        return b
+    }
+}
+
+func early(n: Int) -> Int
+  effects: Pure
+  requires: true
+  ensures: n < 0 or result == n
+{
+    if n < 0 {
+        return 0 - n
+    }
+    return n
+}
+
+func nested(n: Int) -> Int
+  effects: Pure
+  requires: true
+  ensures: result >= 0
+{
+    if n >= 0 {
+        if n > 10 {
+            return n
+        } else {
+            return 10
+        }
+    } else {
+        return 0 - n
+    }
+}
+
+func clamp(n: Int) -> Int
+  effects: Pure
+  requires: true
+  ensures: result >= 0
+{
+    var r: Int = 0
+    if n > 0 {
+        r = n
+    }
+    return r
+}
+"""
+
+IF_BAD = """
+module t_if_bad
+
+func bad(n: Int) -> Int
+  effects: Pure
+  requires: true
+  ensures: result >= 0
+{
+    if n >= 0 {
+        return n
+    } else {
+        return n
+    }
+}
+"""
+
+IF_IN_LOOP = """
+module t_if_in_loop
+
+func f(n: Int) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: true
+{
+    var i: Int = 0
+    while i < n invariant i >= 0 {
+        i = i + 1
+        if i > 0 {
+            i = i + 0
+        }
+    }
+    return i
+}
+"""
+
+ENS_CALL = """
+module t_ens_call
+
+func pos(n: Int) -> Int
+  effects: Pure
+  requires: n > 0
+  ensures: result > 0
+{
+    return n
+}
+
+func g_bad(n: Int) -> Int
+  effects: Pure
+  requires: true
+  ensures: pos(n) > 0
+{
+    return n
+}
+
+func g_ok(n: Int) -> Int
+  effects: Pure
+  requires: n > 0
+  ensures: pos(n) > 0
+{
+    return n
+}
+"""
+
 
 def test_simple_proven():
     mod, fn = _fn(NONNEG, "nonneg")
@@ -757,6 +887,46 @@ def test_call_in_loop_sees_updated_state():
     print("verifier: call in loop uses step state ok")
 
 
+def test_if_paths_proven():
+    # Ветвление и ранний возврат: каждая ветвь — отдельный путь со своими
+    # фактами (abs, max, ранний return, вложенный if, if без else).
+    mod = _module(IF_OK)
+    fns = {d.name: d for d in mod.decls if isinstance(d, Function)}
+    for name in ("abs", "max", "early", "nested", "clamp"):
+        r = verify_function(mod, fns[name])
+        assert r.proven, (name, r)
+    print("verifier: if/else paths proven ok")
+
+
+def test_if_paths_unknown():
+    # В обеих ветвях result := n, предусловия нет — ensures result >= 0
+    # не доказать (пути не дают факта о знаке n).
+    mod, fn = _fn(IF_BAD, "bad")
+    r = verify_function(mod, fn)
+    assert not r.proven and "ensures" in r.obligation, r
+    print("verifier: if/else unknown ok")
+
+
+def test_if_in_loop_unsupported():
+    # Ветвление внутри тела цикла вне фрагмента (сохранность инварианта
+    # по путям пока не поддерживается) — честный unknown.
+    mod, fn = _fn(IF_IN_LOOP, "f")
+    r = verify_function(mod, fn)
+    assert not r.proven and "ветвления" in r.obligation, r
+    print("verifier: if in loop unknown ok")
+
+
+def test_call_in_ensures_checked():
+    # Вызов в ensures регистрирует обязательство requires; оно должно
+    # проверяться (иначе контракт callee использован незвучно).
+    mod = _module(ENS_CALL)
+    fns = {d.name: d for d in mod.decls if isinstance(d, Function)}
+    assert verify_function(mod, fns["g_ok"]).proven
+    r = verify_function(mod, fns["g_bad"])
+    assert not r.proven and "requires" in r.obligation, r
+    print("verifier: call in ensures checked ok")
+
+
 def test_demo_module():
     # demo.axiom: add и main доказуемы (main — через контракты add/fact),
     # fact — нелинейное умножение в теле (unknown).
@@ -796,6 +966,10 @@ def main():
     test_division_unknown()
     test_division_in_loop_unsupported()
     test_call_in_loop_sees_updated_state()
+    test_if_paths_proven()
+    test_if_paths_unknown()
+    test_if_in_loop_unsupported()
+    test_call_in_ensures_checked()
     test_demo_module()
     print("ALL OK")
 

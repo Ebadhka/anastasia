@@ -18,10 +18,13 @@
 * `T { f: e }` при `invariant I` у типа `T` — обязательство
   `Γ ⊨ I[f := e]` (статическое доказательство инварианта доменного
   типа на месте конструирования); поле `m.f` (`f: Int`) читается как
-  линейная форма, если `m` — известная запись.
+  линейная форма, если `m` — известная запись;
+* `m.f = e` — обновление пост-состояния записи и обязательство
+  повторной проверки инварианта `Γ ⊨ I[f := e]`; при алиасинге записи
+  и после вызова, который мог её изменить, — честный `unknown`.
 
 Всё, что выходит за разрешимый фрагмент (нелинейность, индексация,
-строки, дробные числа, вложенные записи, мутация полей в теле),
+строки, дробные числа, вложенные записи, алиасинг при мутации),
 верификатор честно объявляет `unknown`: он звукен, но не полон.
 
 API:
@@ -31,6 +34,7 @@ API:
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import count
 from typing import List
 
 from .ast import (
@@ -68,10 +72,21 @@ class _Struct:
 
     Нецелые поля (Str и т.п.) в линейный фрагмент не входят и не
     хранятся; доступ к ним — `UnsupportedError` (честный `unknown`).
+    `ref` — идентичность записи: имена с общим `ref` ссылаются на один
+    объект (ссылочная семантика VM), поэтому мутация при алиасинге
+    недоказуема.
     """
 
     name: str
     fields: dict
+    ref: int = 0
+
+
+_ref_counter = count(1)
+
+
+def _next_ref() -> int:
+    return next(_ref_counter)
 
 
 def _int_field_names(decl) -> List[str]:
@@ -110,21 +125,135 @@ def _assigned_param_names(fn) -> set:
     return names & {p.name for p in fn.params}
 
 
+def _iter_stmt_nodes(stmts):
+    """Все statements функции, включая вложенные тела."""
+    for st in stmts:
+        yield st
+        if isinstance(st, If):
+            yield from _iter_stmt_nodes(st.then_branch)
+            yield from _iter_stmt_nodes(st.else_branch)
+        elif isinstance(st, (While, For)):
+            yield from _iter_stmt_nodes(st.body)
+
+
+def _iter_calls_expr(expr):
+    """Все вызовы в выражении: [(имя_функции, [аргументы])]."""
+    if expr is None:
+        return
+    kind = type(expr).__name__
+    if kind == "Call":
+        if isinstance(expr.callee, Name):
+            yield (expr.callee.name, list(expr.args))
+        for a in expr.args:
+            yield from _iter_calls_expr(a)
+        if not isinstance(expr.callee, Name):
+            yield from _iter_calls_expr(expr.callee)
+    elif kind == "Paren":
+        yield from _iter_calls_expr(expr.inner)
+    elif kind == "Old":
+        yield from _iter_calls_expr(expr.inner)
+    elif kind == "UnaryOp":
+        yield from _iter_calls_expr(expr.operand)
+    elif kind == "BinOp":
+        yield from _iter_calls_expr(expr.left)
+        yield from _iter_calls_expr(expr.right)
+    elif kind == "FieldAccess":
+        yield from _iter_calls_expr(expr.obj)
+    elif kind == "Index":
+        yield from _iter_calls_expr(expr.obj)
+        yield from _iter_calls_expr(expr.index)
+    elif kind == "VecLit":
+        for item in expr.items:
+            yield from _iter_calls_expr(item)
+    elif kind == "StructLit":
+        for _, value in expr.fields:
+            yield from _iter_calls_expr(value)
+    elif kind == "MatchExpr":
+        yield from _iter_calls_expr(expr.subject)
+        for _, body in expr.arms:
+            yield from _iter_calls_expr(body)
+
+
+def _iter_calls_stmt(stmts):
+    for st in stmts:
+        if isinstance(st, (Let, Assign, FieldAssign, Return)):
+            yield from _iter_calls_expr(st.value)
+        elif isinstance(st, ExprStmt):
+            yield from _iter_calls_expr(st.expr)
+        elif isinstance(st, If):
+            yield from _iter_calls_expr(st.cond)
+            yield from _iter_calls_stmt(st.then_branch)
+            yield from _iter_calls_stmt(st.else_branch)
+        elif isinstance(st, While):
+            yield from _iter_calls_expr(st.cond)
+            if st.invariant is not None:
+                yield from _iter_calls_expr(st.invariant)
+            yield from _iter_calls_stmt(st.body)
+        elif isinstance(st, For):
+            yield from _iter_calls_expr(st.iterable)
+            yield from _iter_calls_stmt(st.body)
+
+
+def _mutating_param_indices(module):
+    """Для каждой функции — индексы параметров, которые она может изменить.
+
+    Прямое изменение поля параметра (`FieldAssign`) плюс транзитивно через
+    вызовы: если параметр передан в функцию, меняющую соответствующий
+    параметр, он тоже считается изменяемым (неподвижная точка).
+    """
+    funcs = {}
+    if module is not None:
+        for decl in module.decls:
+            if isinstance(decl, Function):
+                funcs[decl.name] = decl
+    direct = {}
+    calls = {}
+    for name, fn in funcs.items():
+        pidx = {p.name: i for i, p in enumerate(fn.params)}
+        d = set()
+        for st in _iter_stmt_nodes(fn.body):
+            if isinstance(st, FieldAssign):
+                obj = st.target.obj
+                if isinstance(obj, Name) and obj.name in pidx:
+                    d.add(pidx[obj.name])
+        direct[name] = d
+        calls[name] = list(_iter_calls_stmt(fn.body))
+    mut = {name: set(s) for name, s in direct.items()}
+    changed = True
+    while changed:
+        changed = False
+        for name, fn in funcs.items():
+            pidx = {p.name: i for i, p in enumerate(fn.params)}
+            for callee, args in calls[name]:
+                cidx = mut.get(callee)
+                if not cidx:
+                    continue
+                for i, a in enumerate(args):
+                    if i in cidx and isinstance(a, Name) and a.name in pidx:
+                        j = pidx[a.name]
+                        if j not in mut[name]:
+                            mut[name].add(j)
+                            changed = True
+    return funcs, mut
+
+
 def _module_contracts(module) -> dict:
     """name -> контракт функции по всем функциям модуля."""
     contracts = {}
     if module is None:
         return contracts
-    for decl in module.decls:
-        if not isinstance(decl, Function):
-            continue
-        contracts[decl.name] = {
+    funcs, mut = _mutating_param_indices(module)
+    for name, decl in funcs.items():
+        pidx = {p.name: i for i, p in enumerate(decl.params)}
+        mut_params = {p.name for p in decl.params if pidx[p.name] in mut[name]}
+        contracts[name] = {
             "params": [p.name for p in decl.params],
             "param_tys": [getattr(p.ty, "name", None) for p in decl.params],
             "ret_ty": getattr(decl.return_ty, "name", None),
             "requires": list(decl.requires),
             "ensures": list(decl.ensures),
-            "reassigned": _assigned_param_names(decl),
+            "reassigned": _assigned_param_names(decl) | mut_params,
+            "mutates": set(mut[name]),
         }
     return contracts
 
@@ -149,7 +278,8 @@ def _bind_params(fn, structs) -> dict:
         decl = structs.get(ty)
         if decl is not None:
             env[p.name] = _Struct(
-                ty, {f: Lin.var(f"{p.name}${f}") for f in _int_field_names(decl)})
+                ty, {f: Lin.var(f"{p.name}${f}") for f in _int_field_names(decl)},
+                ref=_next_ref())
         else:
             env[p.name] = Lin.var(p.name)
     return env
@@ -165,6 +295,7 @@ class _CallContext:
         self.obligations = []                 # (снимок фактов, цель, метка)
         self.fresh = 0
         self.expanding = set()                # защита от рекурсии контрактов
+        self.tainted = set()                  # ref записей, изменённых вызовом
 
     def fresh_value(self, ty, base: str):
         """Свежее значение объявленного типа `ty` (атомы/поля-атомы)."""
@@ -173,7 +304,8 @@ class _CallContext:
         decl = self.structs.get(ty)
         if decl is not None:
             return _Struct(ty, {f: Lin.var(f"{base}${f}$c{n}")
-                                for f in _int_field_names(decl)})
+                                for f in _int_field_names(decl)},
+                           ref=_next_ref())
         return Lin.var(f"{base}$c{n}")
 
 
@@ -270,6 +402,9 @@ class _Lin:
         if not isinstance(obj, _Struct):
             raise UnsupportedError(
                 f"поле {expr.field!r} у значения, не являющегося записью")
+        if self.ctx is not None and obj.ref in self.ctx.tainted:
+            raise UnsupportedError(
+                f"поле {expr.field!r}: запись могла быть изменена вызовом")
         if expr.field not in obj.fields:
             raise UnsupportedError(
                 f"поле {expr.field!r} вне линейного фрагмента")
@@ -302,7 +437,7 @@ class _Lin:
             goal = _Bool(_Lin(inv_env, inv_env, ctx)).boolean(decl.invariant)
             ctx.obligations.append(
                 (list(ctx.facts), goal, f"инвариант типа {expr.name}"))
-        return _Struct(expr.name, fields)
+        return _Struct(expr.name, fields, ref=_next_ref())
 
     def register_calls(self, expr) -> None:
         """Зарегистрировать обязательства/факты вызовов в выражении."""
@@ -345,6 +480,11 @@ class _Lin:
         if len(call.args) != len(contract["params"]):
             raise UnsupportedError(f"вызов {name}: несовпадение арности")
         arg_vals = [self.value(a) for a in call.args]
+        # Ссылочная семантика: если вызываемый может изменить запись-аргумент,
+        # её поля после вызова непрозрачны (считать мутацию нельзя).
+        for i, a in enumerate(arg_vals):
+            if i in contract.get("mutates", ()) and isinstance(a, _Struct):
+                ctx.tainted.add(a.ref)
         pre_env = dict(zip(contract["params"], arg_vals))
         post_env = {}
         for p, a, pty in zip(contract["params"], arg_vals,
@@ -476,8 +616,7 @@ class _BodyWalker:
             elif isinstance(st, For):
                 raise UnsupportedError("for не верифицируется")
             elif isinstance(st, FieldAssign):
-                raise UnsupportedError(
-                    "присваивание полю в теле не верифицируется")
+                self._assign_field(st)
             elif isinstance(st, ExprStmt):
                 # Выражение-statement: на линейное состояние не влияет,
                 # но обязательства вызовов внутри него — влияют.
@@ -489,6 +628,41 @@ class _BodyWalker:
     def _walk_calls(self, expr) -> None:
         """Найти и проверить вызовы внутри statement-выражения."""
         _Lin(self.post, self.params, self.ctx).register_calls(expr)
+
+    def _assign_field(self, st) -> None:
+        """`m.f = e`: обновить поле записи и перепроверить инвариант типа.
+
+        VM передаёт записи по ссылке; если в пост-состоянии есть другое
+        имя с тем же `ref`, мутация задела бы и его — честный `unknown`.
+        """
+        obj = st.target.obj
+        if not isinstance(obj, Name):
+            raise UnsupportedError(
+                "присваивание вложенному полю не верифицируется")
+        name = obj.name
+        cur = self.post.get(name)
+        if not isinstance(cur, _Struct):
+            raise UnsupportedError(f"присваивание полю не-записи {name!r}")
+        for other, val in self.post.items():
+            if other != name and isinstance(val, _Struct) and val.ref == cur.ref:
+                raise UnsupportedError(
+                    "алиасинг записей при присваивании полю")
+        field = st.target.field
+        if field not in cur.fields:
+            raise UnsupportedError(
+                f"поле {field!r} вне линейного фрагмента")
+        new_val = _Lin(self.post, self.params, self.ctx).lin(st.value)
+        updated = dict(cur.fields)
+        updated[field] = new_val
+        self.post[name] = _Struct(cur.name, updated, ref=cur.ref)
+        decl = self.ctx.structs.get(cur.name)
+        if decl is not None and decl.invariant is not None:
+            inv_env = dict(updated)
+            goal = _Bool(_Lin(inv_env, inv_env, self.ctx)).boolean(
+                decl.invariant)
+            self.ctx.obligations.append(
+                (list(self.ctx.facts), goal,
+                 f"инвариант типа {cur.name} после присваивания"))
 
     def _walk_while(self, st) -> None:
         if st.invariant is None:

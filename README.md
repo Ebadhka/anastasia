@@ -135,6 +135,9 @@ OP/
   - [x] Инварианты доменных типов статически: обязательство при
         конструировании `T { ... }`, доступ к `Int`-полям записей
         (`axiomc/verifier.py`; `examples/money.axiom` доказан целиком)
+  - [x] Мутация полей `m.f = e` в верификаторе: обновление пост-состояния
+        и повторная проверка инварианта типа (алиасинг и мутирующие вызовы —
+        честный `unknown`; `axiomc/verifier.py`)
 - [x] Фаза 3 — тулинг и examples
   - [x] Тесты: чекер, эффекты, VM-контракты, VM-vs-Rust (enum/Option/ranges/indexing/invariants)
   - [x] Golden-тесты кодогенерации (`tools/test_emit_snapshot.py`, снимки в `tools/golden/`)

@@ -344,8 +344,8 @@ func mk_bad(n: Int) -> Box
 }
 """
 
-FIELD_ASSIGN = """
-module t_field_assign
+SET_PARAM = """
+module t_set_param
 
 type Box invariant v >= 0 {
   v: Int
@@ -354,10 +354,89 @@ type Box invariant v >= 0 {
 func set(b: Box) -> Int
   effects: Pure
   requires: true
-  ensures: true
+  ensures: result == 5
 {
     b.v = 5
     return b.v
+}
+"""
+
+SET_LOCAL = """
+module t_set_local
+
+type Box invariant v >= 0 {
+  v: Int
+}
+
+func local() -> Int
+  effects: Pure
+  requires: true
+  ensures: result == 7
+{
+    var b: Box = Box { v: 3 }
+    b.v = 7
+    return b.v
+}
+"""
+
+SET_BAD = """
+module t_set_bad
+
+type Box invariant v >= 0 {
+  v: Int
+}
+
+func set_bad(b: Box) -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    b.v = 0 - 1
+    return b.v
+}
+"""
+
+SET_ALIAS = """
+module t_set_alias
+
+type Box invariant v >= 0 {
+  v: Int
+}
+
+func alias(b: Box) -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    let a: Box = b
+    b.v = 5
+    return a.v
+}
+"""
+
+SET_CALL_MUT = """
+module t_set_call_mut
+
+type Box invariant v >= 0 {
+  v: Int
+}
+
+func touch(b: Box) -> Int
+  effects: Pure
+  requires: true
+  ensures: result == 1
+{
+    b.v = 1
+    return b.v
+}
+
+func caller(m: Box) -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    let r: Int = touch(m)
+    return m.v
 }
 """
 
@@ -498,11 +577,39 @@ def test_struct_invariant_fail():
     print("verifier: struct invariant unknown ok")
 
 
-def test_field_assign_unsupported():
-    mod, fn = _fn(FIELD_ASSIGN, "set")
+def test_field_assign_proven():
+    # Мутация параметра: b.v = 5 обновляет запись, инвариант 5 >= 0 и result == 5.
+    mod, fn = _fn(SET_PARAM, "set")
+    assert verify_function(mod, fn).proven
+    # Мутация локальной var-записи.
+    mod, fn = _fn(SET_LOCAL, "local")
+    assert verify_function(mod, fn).proven
+    print("verifier: field assign proven ok")
+
+
+def test_field_assign_bad_invariant():
+    mod, fn = _fn(SET_BAD, "set_bad")
     r = verify_function(mod, fn)
-    assert not r.proven and "присваивание полю" in r.obligation, r
-    print("verifier: field assign unknown ok")
+    assert not r.proven and "после присваивания" in r.obligation, r
+    print("verifier: field assign bad invariant unknown ok")
+
+
+def test_field_assign_alias():
+    # let a = b копирует ссылку; мутация b.v задела бы a — honest unknown.
+    mod, fn = _fn(SET_ALIAS, "alias")
+    r = verify_function(mod, fn)
+    assert not r.proven and "алиасинг" in r.obligation, r
+    print("verifier: field assign alias unknown ok")
+
+
+def test_field_assign_call_mutation():
+    mod = _module(SET_CALL_MUT)
+    fns = {d.name: d for d in mod.decls if isinstance(d, Function)}
+    assert verify_function(mod, fns["touch"]).proven
+    # caller передаёт m в touch (мутирует b.v); чтение m.v после вызова — unknown.
+    r = verify_function(mod, fns["caller"])
+    assert not r.proven and "изменена вызовом" in r.obligation, r
+    print("verifier: field assign call mutation unknown ok")
 
 
 def test_struct_modules():
@@ -547,7 +654,10 @@ def main():
     test_stmt_call()
     test_struct_invariant_ok()
     test_struct_invariant_fail()
-    test_field_assign_unsupported()
+    test_field_assign_proven()
+    test_field_assign_bad_invariant()
+    test_field_assign_alias()
+    test_field_assign_call_mutation()
     test_struct_modules()
     test_demo_module()
     print("ALL OK")

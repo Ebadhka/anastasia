@@ -1006,6 +1006,118 @@ func f(n: Int) -> Int
 }
 """
 
+MATCH_ENUM = """
+module t_match_enum
+
+enum Color { Red Green Blue }
+
+func code(c: Color) -> Int
+  effects: Pure
+  requires: true
+  ensures: result >= 0 and result <= 2
+{
+    return match c {
+        Red => 0
+        Green => 1
+        Blue => 2
+    }
+}
+"""
+
+MATCH_INT = """
+module t_match_int
+
+func keep(n: Int) -> Int
+  effects: Pure
+  requires: true
+  ensures: result == n or n == 0
+{
+    return match n {
+        0 => 0
+        _ => n
+    }
+}
+"""
+
+MATCH_OPTION_RESULT = """
+module t_match_opt_res
+
+func opt(o: Option<Int>) -> Int
+  effects: Pure
+  requires: true
+  ensures: result == 0 or result == 1
+{
+    return match o {
+        Some(x) => 1
+        None => 0
+    }
+}
+
+func res(r: Result<Int, Int>) -> Int
+  effects: Pure
+  requires: true
+  ensures: result >= 0
+{
+    return match r {
+        Ok(v) => 1
+        Err(e) => 0
+    }
+}
+"""
+
+MATCH_NONEXHAUSTIVE = """
+module t_match_nonexhaustive
+
+enum Color { Red Green Blue }
+
+func bad(c: Color) -> Int
+  effects: Pure
+  requires: true
+  ensures: result >= 0
+{
+    return match c {
+        Red => 0
+        Green => 1
+    }
+}
+"""
+
+MATCH_NESTED = """
+module t_match_nested
+
+func nested(o: Option<Option<Int>>) -> Int
+  effects: Pure
+  requires: true
+  ensures: result >= 0
+{
+    return match o {
+        Some(Some(x)) => x
+        Some(None) => 0
+        None => 0
+    }
+}
+"""
+
+MATCH_IN_LOOP = """
+module t_match_in_loop
+
+func f(n: Int) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: result >= 0
+{
+    var i: Int = 0
+    while i < n invariant i >= 0 {
+        match i {
+            0 => i
+            _ => i + 0
+        }
+        i = i + 1
+    }
+    return i
+}
+"""
+
 ENS_CALL = """
 module t_ens_call
 
@@ -1314,6 +1426,57 @@ def test_loop_branch_call_requires_proven():
     print("verifier: loop branch call requires proven ok")
 
 
+def test_match_enum_proven():
+    # B27: match по enum — путь на вариант, ensures по каждой ветви.
+    mod, fn = _fn(MATCH_ENUM, "code")
+    r = verify_function(mod, fn)
+    assert r.proven, r
+    print("verifier: match enum proven ok")
+
+
+def test_match_int_conditional_proven():
+    # Литеральный match: факты ветвей (n == 0 / n != 0) доказывают
+    # условное постусловие.
+    mod, fn = _fn(MATCH_INT, "keep")
+    r = verify_function(mod, fn)
+    assert r.proven, r
+    print("verifier: match int conditional proven ok")
+
+
+def test_match_option_result_proven():
+    # Option/Result: ветви Some/None и Ok/Err дают разные пути.
+    mod = _module(MATCH_OPTION_RESULT)
+    fns = {d.name: d for d in mod.decls if isinstance(d, Function)}
+    for name in ("opt", "res"):
+        r = verify_function(mod, fns[name])
+        assert r.proven, (name, r)
+    print("verifier: match option/result proven ok")
+
+
+def test_match_nonexhaustive_unknown():
+    # Верификатор не полагается на тайпер: неисчерпывающий match — unknown.
+    mod, fn = _fn(MATCH_NONEXHAUSTIVE, "bad")
+    r = verify_function(mod, fn)
+    assert not r.proven and "исчерпыва" in r.obligation, r
+    print("verifier: match non-exhaustive unknown ok")
+
+
+def test_match_nested_pattern_unknown():
+    # Вложенный конструкторный шаблон вне фрагмента.
+    mod, fn = _fn(MATCH_NESTED, "nested")
+    r = verify_function(mod, fn)
+    assert not r.proven and "вложенные шаблоны" in r.obligation, r
+    print("verifier: match nested pattern unknown ok")
+
+
+def test_match_in_loop_unknown():
+    # match в теле цикла пока вне фрагмента — честный unknown.
+    mod, fn = _fn(MATCH_IN_LOOP, "f")
+    r = verify_function(mod, fn)
+    assert not r.proven and "match" in r.obligation, r
+    print("verifier: match in loop unknown ok")
+
+
 def test_call_in_ensures_checked():
     # Вызов в ensures регистрирует обязательство requires; оно должно
     # проверяться (иначе контракт callee использован незвучно).
@@ -1502,6 +1665,12 @@ def main():
     test_loop_branch_preservation_proven()
     test_loop_branch_preservation_unknown()
     test_loop_branch_call_requires_proven()
+    test_match_enum_proven()
+    test_match_int_conditional_proven()
+    test_match_option_result_proven()
+    test_match_nonexhaustive_unknown()
+    test_match_nested_pattern_unknown()
+    test_match_in_loop_unknown()
     test_call_in_ensures_checked()
     test_demo_module()
     test_recursive_unknown()

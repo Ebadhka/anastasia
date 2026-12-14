@@ -401,23 +401,54 @@ def _recursion_partners(module, name) -> set:
     return {other for other in forward if name in reach(other)} | {name}
 
 
+def _measure_var_names(expr, acc=None):
+    """Имена переменных, реально входящих в выражение меры (B25).
+
+    Возвращает множество имён из поддерживаемых выражений (Name/Paren/
+    BinOp/UnaryOp); прочие узлы вне фрагмента меры и имён не добавляют.
+    """
+    if acc is None:
+        acc = set()
+    kind = type(expr).__name__
+    if kind == "Name":
+        acc.add(expr.name)
+    elif kind == "Paren":
+        _measure_var_names(expr.inner, acc)
+    elif kind == "BinOp":
+        _measure_var_names(expr.left, acc)
+        _measure_var_names(expr.right, acc)
+    elif kind == "UnaryOp":
+        _measure_var_names(expr.operand, acc)
+    return acc
+
+
 def _measure_renaming_equiv(m1, params1, m2, params2):
     """Совпадают ли меры двух функций с точностью до переименования параметров?
 
     Мера (B24) — список компонент над параметрами соответствующей функции;
     совпадение означает, что длины одинаковы и существует биекция между
-    множествами имён параметров, делающая каждую пару компонент структурно
-    равной после переименования. Число параметров мало — перебираем все
-    биекции (перестановки).
+    множествами имён, которые мера реально использует, делающая каждую пару
+    компонент структурно равной после переименования. Учитываются только
+    используемые имена (B25), поэтому арности функций могут различаться
+    (аккумулятор: `even(n)` ↔ `odd(n, acc)` с той же мерой `n`). Число имён
+    мало — перебираем все биекции (перестановки).
     """
     if m1 is None or m2 is None:
         return m1 is m2
     if len(m1) != len(m2):
         return False
-    names1 = [p.name for p in params1]
-    names2 = [p.name for p in params2]
+    names1 = set()
+    for comp in m1:
+        _measure_var_names(comp, names1)
+    names2 = set()
+    for comp in m2:
+        _measure_var_names(comp, names2)
     if len(names1) != len(names2):
         return False
+    if not names1 and not names2:
+        # Мера-константа: переименовывать нечего, сравниваем как есть.
+        return all(_exprs_renaming_equiv(c1, c2, {})
+                   for c1, c2 in zip(m1, m2))
     for perm in permutations(names2):
         mapping = dict(zip(names1, perm))
         if all(_exprs_renaming_equiv(c1, c2, mapping)

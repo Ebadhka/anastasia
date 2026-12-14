@@ -1,0 +1,18 @@
+module test
+
+func identity<T>(x: T) -> T
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return x
+}
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    let n = identity(42);
+    return n
+}

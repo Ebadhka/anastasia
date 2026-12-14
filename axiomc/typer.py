@@ -395,7 +395,13 @@ class Typer:
                 f"(-> Unit, если значения нет)")
 
     def _check_function(self, fn: Function) -> None:
+        # B48: дженерики функции объявляются как неизвестные типы,
+        # чтобы их можно было использовать в параметрах и возврате.
+        # Каждый дженерик — это непроверенный тип.
         env: Dict[str, TypeRef] = {p.name: p.ty for p in fn.params}
+        for gp in fn.type_params:
+            if gp.name not in env:
+                env[gp.name] = TypeRef(gp.name)
         self.current_return_ty = fn.return_ty
         # Параметры мутабельны: на этом держатся канонические циклы
         # (examples/lexer.axiom), docs этого не запрещают.
@@ -879,11 +885,14 @@ class Typer:
                 return
             for arg, param in zip(expr.args, fn.params):
                 at = self._check_expr(arg, env)
-                if not type_eq(at, param.ty):
-                    self._error(arg.span,
-                                f"аргумент '{param.name}' функции "
-                                f"'{fn.name}': {fmt_type(at)} не "
-                                f"соответствует {param.ty}")
+                # Пропускаем проверку типа, если параметр — дженерик
+                # (B48: дженерики разрешаются при вызове через вывод типов)
+                if param.ty and param.ty.name not in {gp.name for gp in fn.type_params}:
+                    if not type_eq(at, param.ty):
+                        self._error(arg.span,
+                                    f"аргумент '{param.name}' функции "
+                                    f"'{fn.name}': {fmt_type(at)} не "
+                                    f"соответствует {param.ty}")
             # Система эффектов (docs §5.2): множество эффектов callee
             # должно входить в множество эффектов окружающей функции.
             # Pure — нейтральный элемент: pure ⊆ любое множество, а

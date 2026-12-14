@@ -142,6 +142,33 @@ class Parser:
         return node
 
     # ------------------------------------------------------------------- func
+    def parse_type_params(self):
+        """B48: разбор списка дженериков функции ``<T, U>``."""
+        from .ast import GenericParam, TypeRef
+        params: List[GenericParam] = []
+        if not self.at("PUNCT", "<"):
+            return params
+        self.next()
+        while True:
+            t = self.next()
+            if t.kind not in ("NAME", "KW"):
+                raise ParseError("ожидалось имя параметра типа",
+                                 t.line, t.col)
+            bounds: List[TypeRef] = []
+            if self.at("PUNCT", ":"):
+                self.next()
+                bounds.append(self.parse_type())
+                while self.at("PUNCT", ","):
+                    self.next()
+                    bounds.append(self.parse_type())
+            params.append(GenericParam(t.text, bounds))
+            if self.at("PUNCT", ","):
+                self.next()
+                continue
+            break
+        self.expect_punct(">")
+        return params
+
     def parse_func(self, async_mode: bool = False):
         from .ast import Function, Param
         func_tok = self.peek()
@@ -149,6 +176,8 @@ class Parser:
         name_tok = self.next()
         if name_tok.kind not in ("NAME", "KW"):
             raise ParseError("ожидалось имя функции", name_tok.line, name_tok.col)
+        # B48: дженерики функции ``func<T>(x: T) -> T``
+        type_params = self.parse_type_params()
         self.expect_punct("(")
         params: List[Param] = []
         if not self.at("PUNCT", ")"):
@@ -212,6 +241,7 @@ class Parser:
             measure=measure,
             cost=cost,
             is_async=async_mode,
+            type_params=type_params,
             body=body,
         )
         fn.span = (func_tok.line, func_tok.col)

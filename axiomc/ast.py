@@ -375,6 +375,17 @@ class Await(Expr):
 
 
 @dataclass
+class GenericParam:
+    """Параметр дженерика: имя и необязательные ограничения.
+
+    name — имя параметра типа ("T", "K", "V")
+    bounds — необязательные ограничения через ":" (пока не проверяются)
+    """
+    name: str
+    bounds: List["TypeRef"] = field(default_factory=list)
+
+
+@dataclass
 class Function:
     name: str
     params: List[Param] = field(default_factory=list)
@@ -389,6 +400,8 @@ class Function:
     cost: Optional[CostAnnotation] = None
     # Асинхронность (B47): функция помечена `async`.
     is_async: bool = False
+    # Дженерики функции (B48): ``func<T>(x: T) -> T``.
+    type_params: List[GenericParam] = field(default_factory=list)
     body: List[object] = field(default_factory=list)
     span: tuple = ()                     # (line, col) — для диагностики
 

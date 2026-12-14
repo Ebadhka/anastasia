@@ -713,6 +713,89 @@ func odd(n: Int) -> Int
 }
 """
 
+MUTUAL_MEASURED = """
+module t_mutual_measured
+
+func even(n: Int) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: result >= 0
+  measure: n
+{
+    if n == 0 {
+        return 0
+    }
+    return odd(n - 1)
+}
+
+func odd(n: Int) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: result >= 0
+  measure: n
+{
+    if n == 0 {
+        return 0
+    }
+    return even(n - 1)
+}
+"""
+
+MUTUAL_MISMATCH = """
+module t_mutual_mismatch
+
+func even(n: Int) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: result >= 0
+  measure: n
+{
+    if n == 0 {
+        return 0
+    }
+    return odd(n - 1)
+}
+
+func odd(n: Int) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: result >= 0
+  measure: 2 * n
+{
+    if n == 0 {
+        return 0
+    }
+    return even(n - 1)
+}
+"""
+
+RECURSIVE_MUTUAL_GROUP = """
+module t_recursive_mutual_group
+
+func even(n: Int) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: result >= 0
+  measure: n
+{
+    if n == 0 {
+        return 0
+    }
+    return odd(n - 1)
+}
+
+func odd(n: Int) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: result >= 0
+{
+    if n == 0 {
+        return 0
+    }
+    return even(n - 1)
+}
+"""
+
 IF_IN_LOOP = """
 module t_if_in_loop
 
@@ -1082,6 +1165,38 @@ def test_recursive_bad_measure_unknown():
     print("verifier: recursive bad measure unknown ok")
 
 
+def test_mutual_measured_proven():
+    # Взаимная рекурсия с общей measure по группе SCC: оба узла доказуемы
+    # при убывающей мере (B22.1).
+    mod = _module(MUTUAL_MEASURED)
+    fns = {d.name: d for d in mod.decls if isinstance(d, Function)}
+    for name in ("even", "odd"):
+        r = verify_function(mod, fns[name])
+        assert r.proven, (name, r)
+    print("verifier: mutual measured proven ok")
+
+
+def test_mutual_measure_mismatch_unknown():
+    # Разные measure у функций одной группы не обоснованы — честный unknown.
+    mod = _module(MUTUAL_MISMATCH)
+    fns = {d.name: d for d in mod.decls if isinstance(d, Function)}
+    for name in ("even", "odd"):
+        r = verify_function(mod, fns[name])
+        assert not r.proven, (name, r)
+        assert "не совпадают" in r.obligation, r.obligation
+    print("verifier: mutual measure mismatch unknown ok")
+
+
+def test_mutual_group_missing_measure_unknown():
+    # У члена группы нет measure — индукция для всей группы невозможна.
+    mod = _module(RECURSIVE_MUTUAL_GROUP)
+    fns = {d.name: d for d in mod.decls if isinstance(d, Function)}
+    r = verify_function(mod, fns["even"])
+    assert not r.proven, r
+    assert "measure не задана" in r.obligation, r.obligation
+    print("verifier: mutual group missing measure unknown ok")
+
+
 def main():
     test_simple_proven()
     test_simple_unknown()
@@ -1120,6 +1235,9 @@ def main():
     test_recursive_measured_proven()
     test_recursive_no_measure_unknown()
     test_recursive_bad_measure_unknown()
+    test_mutual_measured_proven()
+    test_mutual_measure_mismatch_unknown()
+    test_mutual_group_missing_measure_unknown()
     print("ALL OK")
 
 

@@ -1288,6 +1288,52 @@ func shadow(o: Option<Int>) -> Int
 }
 """
 
+MATCH_CTOR = """
+module t_match_ctor
+
+enum Res { Good(Int) Bad(Int) }
+
+func mk(k: Int) -> Res
+  effects: Pure
+  requires: k >= 0
+  ensures: true
+{
+    return Good(k)
+}
+
+func mk_bad(k: Int) -> Res
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return Good(k, k)
+}
+
+func need(x: Int) -> Int
+  effects: Pure
+  requires: x > 0
+  ensures: result >= 0
+{
+    return x
+}
+
+func ctor_arg_bad(n: Int) -> Res
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return Good(need(n))
+}
+
+func ctor_arg_ok(n: Int) -> Res
+  effects: Pure
+  requires: n > 0
+  ensures: true
+{
+    return Good(need(n))
+}
+"""
+
 ENS_CALL = """
 module t_ens_call
 
@@ -1710,6 +1756,35 @@ def test_match_payload_binding_scoped():
     print("verifier: match payload binding scoped ok")
 
 
+def test_ctor_value_proven():
+    # B30: конструктор варианта — чистое значение, функция-конструктор
+    # доказуема (раньше — «нет контракта вызываемой функции»).
+    mod, fn = _fn(MATCH_CTOR, "mk")
+    r = verify_function(mod, fn)
+    assert r.proven, r
+    print("verifier: constructor value proven ok")
+
+
+def test_ctor_arity_unknown():
+    # Неверная арность конструктора — честный unknown.
+    mod, fn = _fn(MATCH_CTOR, "mk_bad")
+    r = verify_function(mod, fn)
+    assert not r.proven and "арности" in r.obligation, r
+    print("verifier: constructor arity unknown ok")
+
+
+def test_ctor_argument_requires_checked():
+    # Аргумент конструктора вычисляется: requires вызова внутри него
+    # проверяется (bad — unknown, ok — proven).
+    mod = _module(MATCH_CTOR)
+    fns = {d.name: d for d in mod.decls if isinstance(d, Function)}
+    bad = verify_function(mod, fns["ctor_arg_bad"])
+    assert not bad.proven and "requires" in bad.obligation, bad
+    good = verify_function(mod, fns["ctor_arg_ok"])
+    assert good.proven, good
+    print("verifier: constructor argument requires checked ok")
+
+
 def test_call_in_ensures_checked():
     # Вызов в ensures регистрирует обязательство requires; оно должно
     # проверяться (иначе контракт callee использован незвучно).
@@ -1910,6 +1985,9 @@ def main():
     test_match_loop_step_proven()
     test_match_loop_calls_proven()
     test_match_payload_binding_scoped()
+    test_ctor_value_proven()
+    test_ctor_arity_unknown()
+    test_ctor_argument_requires_checked()
     test_call_in_ensures_checked()
     test_demo_module()
     test_recursive_unknown()

@@ -608,11 +608,17 @@ class Typer:
                 self._warn(span, f"привязка '{name}' не используется")
 
     def _check_async_call(self, callee: "Function", args: list) -> None:
-        """Проверить, что async-функция вызывается из async-контекста."""
-        if not getattr(self, '_in_async', False):
+        """Проверить, что async-функция вызывается из async-контекста.
+        
+        Проверяет только тот факт, что вызов происходит из корректного контекста.
+        Детальная проверка аргументов выполняется в общем коде проверки вызовов.
+        """
+        if callee.is_async and not getattr(self, '_in_async', False):
             self._error(callee.span,
                         f"async-функция '{callee.name}' не может вызываться "
-                        f"из синхронного контекста")
+                        f"из синхронного контекста. "
+                        f"Добавьте await перед вызовом или оберните код "
+                        f"в async-функцию.")
 
     # -- statements ----------------------------------------------------------
 

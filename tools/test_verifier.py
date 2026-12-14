@@ -659,6 +659,41 @@ func sum_to(n: Int) -> Int
 }
 """
 
+ACKERMANN = """
+module t_ackermann
+
+func ack(m: Int, n: Int) -> Int
+  effects: Pure
+  requires: m >= 0 and n >= 0
+  ensures: result >= 0
+  measure: m, n
+{
+    if m == 0 {
+        return n + 1
+    }
+    if n == 0 {
+        return ack(m - 1, 1)
+    }
+    return ack(m - 1, ack(m, n - 1))
+}
+"""
+
+LEX_BAD = """
+module t_lex_bad
+
+func f(m: Int, n: Int) -> Int
+  effects: Pure
+  requires: m >= 0 and n >= 0
+  ensures: result >= 0
+  measure: m, n
+{
+    if m == 0 {
+        return n
+    }
+    return f(m, n)
+}
+"""
+
 RECURSIVE_NO_MEASURE = """
 module t_recursive_no_measure
 
@@ -1193,6 +1228,24 @@ def test_recursive_bad_measure_unknown():
     print("verifier: recursive bad measure unknown ok")
 
 
+def test_ackermann_lexicographic_proven():
+    # Лексикографическая мера (B24): ack(m, n) убывает по (m, n) — вызов
+    # ack(m, n - 1) держит m равным и убывает по n, а ack(m - 1, ·) убывает
+    # по старшей компоненте. Обе цели — в линейном фрагменте FM.
+    mod, fn = _fn(ACKERMANN, "ack")
+    r = verify_function(mod, fn)
+    assert r.proven, r
+    print("verifier: ackermann lexicographic proven ok")
+
+
+def test_lex_measure_nondecreasing_unknown():
+    # Ни одна компонента меры не убывает в точке вызова — честный unknown.
+    mod, fn = _fn(LEX_BAD, "f")
+    r = verify_function(mod, fn)
+    assert not r.proven and "убывание меры" in r.obligation, r.obligation
+    print("verifier: lex measure nondecreasing unknown ok")
+
+
 def test_mutual_measured_proven():
     # Взаимная рекурсия с общей measure по группе SCC: оба узла доказуемы
     # при убывающей мере (B22.1).
@@ -1274,6 +1327,8 @@ def main():
     test_recursive_measured_proven()
     test_recursive_no_measure_unknown()
     test_recursive_bad_measure_unknown()
+    test_ackermann_lexicographic_proven()
+    test_lex_measure_nondecreasing_unknown()
     test_mutual_measured_proven()
     test_mutual_renamed_params_proven()
     test_mutual_measure_mismatch_unknown()

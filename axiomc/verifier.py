@@ -999,10 +999,11 @@ class _BodyWalker:
     цикла — вне фрагмента.
     """
 
-    def __init__(self, params, ctx):
+    def __init__(self, params, ctx, types=None):
         self.params = dict(params)   # пред-состояние (для old(...))
         self.post = dict(params)     # текущее состояние пути (Lin | _Struct)
         self.ctx = ctx
+        self.types = dict(types or {})  # имя -> TypeRef (для payload match, B28)
         self.invariants = []         # dict-и инвариантов циклов
         self.outcomes = []           # List[_Outcome] — пути исполнения
         self.max_paths = 64          # предел разветвления
@@ -1028,6 +1029,7 @@ class _BodyWalker:
                 if isinstance(st.value, MatchExpr):
                     return self._exec_match_binding(st, stmts[i + 1:])
                 self.post[st.name] = self._value(st.value)
+                self.types[st.name] = st.ty
             elif isinstance(st, Assign):
                 if isinstance(st.value, MatchExpr):
                     return self._exec_match_binding(st, stmts[i + 1:])
@@ -1133,7 +1135,7 @@ class _BodyWalker:
         if not names:
             if not wildcard:
                 raise UnsupportedError("match: не исчерпывающий")
-            return ("int", None, None)
+            return ("int", None, None, None)
         used = set(names)
         enum_decls = list(self.ctx.enums.values())
         supers = [d for d in enum_decls
@@ -1142,7 +1144,9 @@ class _BodyWalker:
                  if used == {v.name for v in d.variants}]
         if len(exact) == 1:
             order = [v.name for v in exact[0].variants]
-            return ("enum", {n: i for i, n in enumerate(order)}, len(order))
+            fields = {v.name: list(v.fields) for v in exact[0].variants}
+            return ("enum", {n: i for i, n in enumerate(order)},
+                    len(order), fields)
         if len(exact) > 1:
             raise UnsupportedError("match: неоднозначное перечисление")
         if supers:
@@ -1150,20 +1154,71 @@ class _BodyWalker:
                 raise UnsupportedError("match: не исчерпывающий")
             if len(supers) == 1:
                 order = [v.name for v in supers[0].variants]
+                fields = {v.name: list(v.fields)
+                          for v in supers[0].variants}
                 return ("enum", {n: i for i, n in enumerate(order)},
-                        len(order))
+                        len(order), fields)
             raise UnsupportedError("match: неоднозначное перечисление")
         if used <= {"Some", "None"}:
             if not wildcard and used != {"Some", "None"}:
                 raise UnsupportedError("match: не исчерпывающий")
-            return ("enum", {"None": 0, "Some": 1}, 2)
+            return ("enum", {"None": 0, "Some": 1}, 2, None)
         if used <= {"Ok", "Err"}:
             if not wildcard and used != {"Ok", "Err"}:
                 raise UnsupportedError("match: не исчерпывающий")
-            return ("enum", {"Ok": 0, "Err": 1}, 2)
+            return ("enum", {"Ok": 0, "Err": 1}, 2, None)
         raise UnsupportedError("match: не удалось определить перечисление")
 
-    def _pattern_info(self, pattern, kind, index, subject, tag, m):
+    def _type_of(self, expr):
+        """TypeRef простого имени, если он отслеживается (B28)."""
+        if isinstance(expr, Name):
+            return self.types.get(expr.name)
+        return None
+
+    def _payload_types(self, subject_expr, variant, variant_fields):
+        """Типы полей варианта: из EnumDecl либо из Option/Result-субъекта."""
+        if variant_fields is not None:
+            return list(variant_fields.get(variant, ()))
+        ty = self._type_of(subject_expr)
+        name = getattr(ty, "name", None) if ty is not None else None
+        args = list(getattr(ty, "args", ())) if ty is not None else []
+        if name == "Option":
+            return [args[0]] if args else []
+        if name == "Result":
+            if variant == "Ok":
+                return [args[0]] if len(args) >= 1 else []
+            return [args[1]] if len(args) >= 2 else []
+        return []
+
+    def _payload_value(self, ty, base):
+        """Значение payload по объявленному типу: запись с инвариантом или атом.
+
+        Для типа-записи поля — свежие атомы, а инвариант типа добавляется
+        гипотезой ветви (корректное значение типа ему удовлетворяет, как у
+        параметров-записей, B16). Прочие типы — непрозрачный линейный атом.
+        """
+        name = getattr(ty, "name", None) if ty is not None else None
+        decl = self.ctx.structs.get(name) if name is not None else None
+        if decl is None:
+            return Lin.var(base), []
+        fields = {f: Lin.var(f"{base}${f}") for f in _int_field_names(decl)}
+        value = _Struct(name, fields, ref=_next_ref())
+        facts = []
+        if decl.invariant is not None:
+            before = len(self.ctx.facts)
+            try:
+                formula = _Bool(_Lin(fields, fields, self.ctx)).boolean(
+                    decl.invariant)
+            except UnsupportedError:
+                # Нелинейный/внефрагментный инвариант — без гипотезы
+                # (неполнота, не звук).
+                return value, facts
+            facts.append(formula)
+            facts.extend(self.ctx.facts[before:])
+        return value, facts
+
+    def _pattern_info(self, pattern, kind, index, subject, tag, m,
+                      payload_types=None):
         """Дискриминант, payload-привязки и дополнительные условия шаблона.
 
         Возвращает `(discriminant | None, bindings, conds)`; `None` —
@@ -1199,8 +1254,12 @@ class _BodyWalker:
             disc = cmp_formula("==", tag, Lin.const(index[pattern.name]))
             bindings = {}
             conds = []
+            tys = payload_types or []
             for j, sub in enumerate(pattern.subs):
-                payload = Lin.var(f"match${m}${pattern.name}${j}")
+                ty = tys[j] if j < len(tys) else None
+                payload, extra = self._payload_value(
+                    ty, f"match${m}${pattern.name}${j}")
+                conds.extend(extra)
                 if isinstance(sub, PatternName):
                     if sub.name == "_":
                         continue
@@ -1209,6 +1268,9 @@ class _BodyWalker:
                     lit = sub.literal
                     if isinstance(lit, bool) or not isinstance(lit, int):
                         raise UnsupportedError("match: не целый литерал")
+                    if not isinstance(payload, Lin):
+                        raise UnsupportedError(
+                            "match: литерал против нелинейного payload")
                     conds.append(cmp_formula("==", payload, Lin.const(lit)))
                 else:
                     raise UnsupportedError(
@@ -1225,7 +1287,7 @@ class _BodyWalker:
         предыдущих — так wildcard знает, что предыдущие шаблоны не подошли.
         """
         self.ctx.facts = list(facts)
-        kind, index, k = self._match_variants(expr)
+        kind, index, k, variant_fields = self._match_variants(expr)
         # Субъект вычисляется всегда: вызовы внутри него обязаны дать свои
         # requires/факты, иначе субъект-вызов был бы незвучно пропущен.
         subj_val = _Lin(env, self.params, self.ctx).value(expr.subject)
@@ -1245,8 +1307,15 @@ class _BodyWalker:
         previous = []
         paths = []
         for pattern, body in expr.arms:
+            variant = None
+            if isinstance(pattern, (PatternName, PatternCall)):
+                variant = pattern.name
+            payload_types = None
+            if kind == "enum" and variant not in (None, "_"):
+                payload_types = self._payload_types(
+                    expr.subject, variant, variant_fields)
             disc, bindings, conds = self._pattern_info(
-                pattern, kind, index, subject, tag, m)
+                pattern, kind, index, subject, tag, m, payload_types)
             arm_env = dict(env)
             arm_env.update(bindings)
             arm_facts = (list(base_facts) + range_facts
@@ -1277,6 +1346,7 @@ class _BodyWalker:
             self.post = dict(env)
             self.ctx.facts = list(facts)
             self.post[st.name] = val
+            self.types[st.name] = st.ty
             results.extend(
                 self._exec(rest, dict(self.post), list(self.ctx.facts)))
             if len(results) > self.max_paths:
@@ -1584,7 +1654,8 @@ def obligation_of(fn, module=None) -> dict:
             goal = cmp_formula(">=", parser.lin(comp), Lin.const(0))
             ctx.obligations.append(
                 (list(hyps), goal, "неотрицательность меры"))
-    walker = _BodyWalker(params, ctx)
+    walker = _BodyWalker(params, ctx,
+                         {p.name: p.ty for p in fn.params})
     walker.walk(fn.body)
     return {"hyps": hyps, "walker": walker, "fn": fn, "ctx": ctx}
 

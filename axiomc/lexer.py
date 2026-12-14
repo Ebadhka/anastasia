@@ -32,6 +32,7 @@ KEYWORDS = {
     "measure": "measure",
     "true": "true",
     "false": "false",
+    "fn": "fn",
     "as": "as",
     "and": "and",
     "or": "or",

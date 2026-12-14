@@ -1,0 +1,89 @@
+# -*- coding: utf-8 -*-
+"""Тесты лямбд (B34)."""
+
+import sys
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def run_axiom(src: str) -> str:
+    """Запустить Axiom-код и вернуть результат."""
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        src_path = Path(tmp) / "test.axiom"
+        src_path.write_text(src, encoding="utf-8")
+        proc = subprocess.run(
+            [sys.executable, "-m", "axiomc.cli", "run", str(src_path)],
+            capture_output=True, text=True, encoding="utf-8",
+            cwd=str(ROOT),
+        )
+        if proc.returncode != 0:
+            raise RuntimeError(f"Ошибка выполнения: {proc.stderr}")
+        return proc.stdout.strip()
+
+
+def test_simple_lambda():
+    """Простая лямбда с одним параметром."""
+    src = """
+module test
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    let f = fn(x: Int) -> Int { x + 1 }
+    return f(5)
+}
+"""
+    result = run_axiom(src)
+    assert result == "6", f"Ожидалось 6, получено {result}"
+    print("✓ test_simple_lambda")
+
+
+def test_lambda_two_params():
+    """Лямбда с двумя параметрами."""
+    src = """
+module test
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    let add = fn(x: Int, y: Int) -> Int { x + y }
+    return add(3, 4)
+}
+"""
+    result = run_axiom(src)
+    assert result == "7", f"Ожидалось 7, получено {result}"
+    print("✓ test_lambda_two_params")
+
+
+def test_lambda_capture():
+    """Лямбда с захватом переменной."""
+    src = """
+module test
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    let y: Int = 10
+    let f = fn(x: Int) -> Int { x + y }
+    return f(5)
+}
+"""
+    result = run_axiom(src)
+    assert result == "15", f"Ожидалось 15, получено {result}"
+    print("✓ test_lambda_capture")
+
+
+if __name__ == "__main__":
+    test_simple_lambda()
+    test_lambda_two_params()
+    test_lambda_capture()
+    print("\n✅ Все тесты лямбд прошли!")

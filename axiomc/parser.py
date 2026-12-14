@@ -382,10 +382,24 @@ class Parser:
         name = self.next()
         if name.kind != "NAME":
             raise ParseError("ожидалось имя привязки", name.line, name.col)
-        self.expect_punct(":")
-        ty = self.parse_type()
+        # Пробуем разобрать тип: если сразу `=`, значит тип опущен (для lambda)
+        ty = None
+        if self.at("PUNCT", ":"):
+            self.next()
+            ty = self.parse_type()
         self.expect_punct("=")
         value = self.parse_expr()
+        # Если тип не указан и значение — lambda, выводим тип
+        if ty is None and hasattr(value, 'params'):
+            # Выводим тип на основе параметров и тела
+            from .ast import TypeRef, FnType
+            param_tys = [p[1] for p in value.params if p[1] is not None]
+            if value.ret_ty is not None:
+                ret_ty = value.ret_ty
+            else:
+                # Простой вывод: если тело — Int, то и возврат Int
+                ret_ty = TypeRef("Int")
+            ty = FnType(params=param_tys, ret=ret_ty)
         return Let(name.text, ty, value, mutable=(kw.text == "var"))
 
     def parse_if(self):
@@ -512,9 +526,12 @@ class Parser:
     def parse_primary(self):
         from .ast import (
             Literal, Name, Call, FieldAccess, MatchExpr, Paren, Index, VecLit,
-            StructLit, Old,
+            StructLit, Old, Lambda,
         )
         tok = self.peek()
+        # Явная лямбда: fn(params) -> RetTy { body }
+        if tok.kind == "KW" and tok.text == "fn":
+            return self._parse_lambda_fn(tok)
         # Спецформа контрактов old(<expr>): значение выражения до входа
         # в функцию (docs/02-syntax.md §7). Контекстное слово, не ключевое:
         # `old` остаётся допустимым именем поля/переменной.
@@ -682,6 +699,44 @@ class Parser:
             self.next()
             return Pattern(tok.text, literal=(float(tok.text) if "." in tok.text else int(tok.text)))
         raise self.err(f"ожидался шаблон, получено {tok.text!r}")
+
+    def _parse_lambda_fn(self, tok):
+        """Разбор явной лямбды: fn(x: Int) -> Int { x + 1 }."""
+        from .ast import Lambda
+        self.next()  # consume 'fn'
+        self.expect_punct("(")
+        params = []
+        if not self.at("PUNCT", ")"):
+            name_tok = self.next()
+            if name_tok.kind not in ("NAME", "KW"):
+                raise ParseError("ожидалось имя параметра", name_tok.line, name_tok.col)
+            ty = None
+            if self.at("PUNCT", ":"):
+                self.next()
+                ty = self.parse_type()
+            params.append((name_tok.text, ty))
+            while self.at("PUNCT", ","):
+                self.next()
+                name_tok = self.next()
+                if name_tok.kind not in ("NAME", "KW"):
+                    raise ParseError("ожидалось имя параметра", name_tok.line, name_tok.col)
+                ty = None
+                if self.at("PUNCT", ":"):
+                    self.next()
+                    ty = self.parse_type()
+                params.append((name_tok.text, ty))
+        self.expect_punct(")")
+        # Возвращаемый тип (опциональный): -> Int
+        ret_ty = None
+        if self.at("PUNCT", "->"):
+            self.next()
+            ret_ty = self.parse_type()
+        self.expect_punct("{")
+        self.skip_newlines()
+        body = self.parse_expr()
+        self.skip_newlines()
+        self.expect_punct("}")
+        return Lambda(params=params, ret_ty=ret_ty, body=body).with_span(tok)
 
 
 def parse(tokens: List[Token], source: str):

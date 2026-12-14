@@ -16,7 +16,7 @@ from typing import List, Optional
 class TypeRef:
     """Ссылка на тип: базовый, доменный или дженерик.
 
-    name  — имя типа ("Int", "Money", "Vec", "Option", "Result")
+    name  — имя типа ("Int", "Money", "Vec", "Option", "Result", "Fn")
     args  — аргументы дженериков (пустой список для базовых)
     """
     name: str
@@ -26,6 +26,17 @@ class TypeRef:
         if not self.args:
             return self.name
         return f"{self.name}[{', '.join(str(a) for a in self.args)}]"
+
+
+@dataclass(frozen=True)
+class FnType:
+    """Тип функции: параметры и возвращаемый тип."""
+    params: List["TypeRef"] = field(default_factory=list)
+    ret: "TypeRef" = None
+
+    def __str__(self) -> str:
+        params_str = ", ".join(str(p) for p in self.params)
+        return f"Fn({params_str}) -> {self.ret}"
 
 
 # ---------------------------------------------------------------------------
@@ -201,6 +212,19 @@ class UnaryOp(Expr):
 class MatchExpr(Expr):
     subject: Expr
     arms: List[tuple] = field(default_factory=list)  # [(pattern, body), ...]
+
+
+@dataclass
+class Lambda(Expr):
+    """Анонимная функция (лямбда).
+
+    params — список (имя, тип) параметров;
+    ret_ty — возвращаемый тип (Optional, если выводится);
+    body — тело лямбды (выражение или блок).
+    """
+    params: List[tuple] = field(default_factory=list)
+    ret_ty: Optional["TypeRef"] = None
+    body: Optional[Expr] = None
 
 
 # ---------------------------------------------------------------------------

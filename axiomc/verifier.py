@@ -45,6 +45,7 @@ from .ast import (
     Let, Assign, Return, If, While, For, ExprStmt, Range,
     FieldAccess, FieldAssign, Index, VecLit, StructLit,
     Function, StructDecl, EnumDecl, MatchExpr, PatternName, PatternCall,
+    Lambda,
 )
 from .prover import (
     Formula, Lin, cmp_formula, negate, prove, UnsupportedError,
@@ -749,6 +750,9 @@ class _Lin:
             return self._vec_lit(expr)
         if kind == "Index":
             return self._index(expr)
+        if kind == "Lambda":
+            # Lambda — непрозрачное значение в верификаторе
+            return self._opaque_value(expr)
         if kind == "UnaryOp":
             if expr.op == "-":
                 return self._as_lin(self.value(expr.operand),
@@ -984,6 +988,11 @@ class _Lin:
         """Литерал вектора: свежая длина = числу элементов."""
         ctx = self.ctx
         return ctx.fresh_vector(Lin.const(len(expr.items)), "vec")
+
+    def _opaque_value(self, expr):
+        """Непрозрачное значение (lambda, замыкание и т.п.)."""
+        ctx = self.ctx
+        return ctx.fresh_value(None, "lambda")
 
     def _vec_push(self, obj, args):
         """`xs.push(v)`: новый вектор длины len(xs)+1, новый ref."""

@@ -29,7 +29,7 @@ from .ast import (
     Module, Function, Param, Let, Assign, Return, If, For, While,
     ExprStmt, BinOp, UnaryOp, Range, Literal, Name, Call, FieldAccess,
     MatchExpr, Paren, Index, VecLit, EnumDecl, StructDecl, StructLit, Old,
-    FieldAssign,
+    FieldAssign, Lambda,
 )
 
 decimal.getcontext().prec = 50
@@ -511,7 +511,25 @@ class VM:
             return self.eval_index(expr, env)
         if isinstance(expr, MatchExpr):
             return self.eval_match(expr, env)
+        if isinstance(expr, Lambda):
+            return self.eval_lambda(expr, env)
         raise AxiomError(f"неизвестное выражение: {type(expr).__name__}")
+
+    def eval_lambda(self, expr: Lambda, env: Env) -> Any:
+        """Создание лямбды (замыкания)."""
+        from axiomc.ast import Lambda
+        params = expr.params
+        body = expr.body
+        
+        def closure(*args):
+            # Создание нового окружения с параметрами (capture parent)
+            closure_env = Env(env)
+            for i, (name, _) in enumerate(params):
+                if i < len(args):
+                    closure_env.define(name, args[i], mutable=False)
+            return self.eval_expr(body, closure_env)
+        
+        return closure
 
     def eval_index(self, expr: Index, env: Env) -> Any:
         """Индексация: obj[index].

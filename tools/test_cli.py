@@ -41,14 +41,18 @@ def main() -> int:
     print(f"PASS: run -> {vm_out!r}")
 
     # 3. verify: доказательство обязательств (demo: add доказан,
-    #    fact и main — вне разрешимого фрагмента => unknown).
+    #    fact — нелинейное умножение => unknown с详细描述ной ошибкой).
     proc = run_cli(["verify", str(DEMO)])
     if proc.returncode != 1:
         print("FAIL: verify demo вернул", proc.returncode,
               proc.stdout, proc.stderr)
         return 1
-    if "proven  add" not in proc.stdout or "unknown fact" not in proc.stdout:
-        print("FAIL: verify demo неверный вывод:", proc.stdout)
+    if "proven  add" not in proc.stdout:
+        print("FAIL: add должен быть доказан:", proc.stdout)
+        return 1
+    # fact теперь выводит структурированную ошибку с описанием
+    if "fact:" not in proc.stdout or "не доказана" not in proc.stdout:
+        print("FAIL: fact должен показать ошибку:", proc.stdout)
         return 1
     if "proven  main" not in proc.stdout:
         print("FAIL: main должен быть доказан через контракты:", proc.stdout)

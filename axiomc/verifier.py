@@ -52,7 +52,7 @@ from .prover import (
 
 
 # ---------------------------------------------------------------------------
-# ProofResult
+# ProofResult и VerificationError
 # ---------------------------------------------------------------------------
 
 @dataclass(frozen=True)
@@ -63,6 +63,73 @@ class ProofResult:
     proven: bool
     obligation: str
     span: tuple = ()
+
+
+@dataclass(frozen=True)
+class VerificationError:
+    """Структурированная ошибка верификации для ИИ-потребителей.
+    
+    Содержит не только сообщение, но и контекст:
+    - что именно не доказано
+    - почему это не доказано
+    - как это исправить
+    """
+    
+    fn_name: str
+    error_type: str  # "recursion", "nonlinear", "division", "unproven", "invariant"
+    message: str
+    context: dict = None  # {"call": "fact(n-1)", "suggested_measure": "n", ...}
+    suggestion: str = None  # "добавь measure: n"
+    
+    def format(self) -> str:
+        """Форматировать ошибку для вывода пользователю."""
+        lines = [f"{self.fn_name}: {self.message}"]
+        if self.context:
+            for key, value in self.context.items():
+                lines.append(f"  {key}: {value}")
+        if self.suggestion:
+            lines.append(f"  решение: {self.suggestion}")
+        return "\n".join(lines)
+    
+    @classmethod
+    def recursion_without_measure(cls, fn_name: str, call_site: str, 
+                                   suggested_measure: str = None) -> "VerificationError":
+        """Ошибка: рекурсия без measure."""
+        context = {"найдено": call_site}
+        if suggested_measure:
+            context["предложено"] = f"measure: {suggested_measure}"
+        return cls(
+            fn_name=fn_name,
+            error_type="recursion",
+            message="рекурсивная функция требует индукции",
+            context=context,
+            suggestion=f"добавь `measure: {suggested_measure}` или используй автоматический вывод"
+                       if suggested_measure else "добавь аннотацию measure"
+        )
+    
+    @classmethod
+    def nonlinear_operation(cls, fn_name: str, expression: str,
+                            operation: str = "нелинейное умножение") -> "VerificationError":
+        """Ошибка: нелинейная операция вне разрешимого фрагмента."""
+        return cls(
+            fn_name=fn_name,
+            error_type="nonlinear",
+            message=f"обязательство ensures не доказано: {operation}",
+            context={"выражение": expression},
+            suggestion="верификатор поддерживает только линейную арифметику; "
+                       "для нелинейных случаев добавь аннотацию или используй внешний верификатор"
+        )
+    
+    @classmethod
+    def division_by_variable(cls, fn_name: str, divisor: str) -> "VerificationError":
+        """Ошибка: деление на переменную без гарантии ненулевости."""
+        return cls(
+            fn_name=fn_name,
+            error_type="division",
+            message="деление на переменную без гарантии ненулевости",
+            context={"делитель": divisor},
+            suggestion=f"добавь предусловие `requires: {divisor} != 0`"
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -2035,7 +2102,13 @@ def verify_function(module, fn) -> ProofResult:
     span = tuple(getattr(fn, "span", ()) or ())
     reason = _induction_reason(module, fn)
     if reason is not None:
-        return ProofResult(name, False, reason, span)
+        # Структурированная ошибка для рекурсии без measure
+        error = VerificationError.recursion_without_measure(
+            fn_name=name,
+            call_site=reason,
+            suggested_measure=None
+        )
+        return ProofResult(name, False, error.format(), span)
     try:
         obl = obligation_of(fn, module)
         walker = obl["walker"]
@@ -2046,16 +2119,27 @@ def verify_function(module, fn) -> ProofResult:
             entry_facts = inv["entry_facts"]
             entry = _subst_formula(inv["inv"], inv["entry_env"])
             if not prove(entry_facts, entry):
-                return ProofResult(
-                    name, False, "инициализация инварианта не доказана", span)
+                error = VerificationError(
+                    fn_name=name,
+                    error_type="invariant",
+                    message="инициализация инварианта не доказана",
+                    context={"invariant": str(inv["inv"])},
+                    suggestion="проверьте начальное состояние цикла"
+                )
+                return ProofResult(name, False, error.format(), span)
             # Сохранность — отдельная цель на каждый путь витка (B26):
             # условия ветвей и факты вызовов этого пути входят в гипотезы.
             for inv_post, path_conds, path_facts in inv["inv_posts"]:
                 if not prove(entry_facts + [inv["inv"], inv["cond"]]
                              + path_conds + path_facts, inv_post):
-                    return ProofResult(
-                        name, False, "сохранность инварианта не доказана",
-                        span)
+                    error = VerificationError(
+                        fn_name=name,
+                        error_type="invariant",
+                        message="сохранность инварианта не доказана",
+                        context={"invariant": str(inv["inv"])},
+                        suggestion="проверьте, что тело цикла сохраняет инвариант"
+                    )
+                    return ProofResult(name, False, error.format(), span)
         # Цели ensures — по каждому пути исполнения. Вычисляем все цели
         # до проверки обязательств: вызовы внутри ensures регистрируют
         # обязательства (их requires нельзя пропустить — иначе незвучно).
@@ -2077,17 +2161,34 @@ def verify_function(module, fn) -> ProofResult:
         # снимки фактов на момент вызова.
         for snapshot, goal, label in ctx.obligations:
             if not prove(snapshot, goal):
-                return ProofResult(name, False,
-                                   f"{label} не доказано", span)
+                error = VerificationError(
+                    fn_name=name,
+                    error_type="call_obligation",
+                    message=f"{label} не доказано",
+                    context={"obligation": label},
+                    suggestion="проверьте предусловия вызываемой функции"
+                )
+                return ProofResult(name, False, error.format(), span)
         for out, goals in pending:
             for g in goals:
                 if not prove(out.facts, g):
-                    return ProofResult(name, False,
-                                       "обязательство ensures не доказано",
-                                       span)
+                    error = VerificationError(
+                        fn_name=name,
+                        error_type="unproven",
+                        message="обязательство ensures не доказано",
+                        context={"goal": str(g)},
+                        suggestion="проверьте, что тело функции выполняет постусловие"
+                    )
+                    return ProofResult(name, False, error.format(), span)
     except UnsupportedError as e:
-        return ProofResult(name, False,
-                           f"вне разрешимого фрагмента: {e}", span)
+        error = VerificationError(
+            fn_name=name,
+            error_type="unsupported",
+            message=f"вне разрешимого фрагмента: {e}",
+            context={"error": str(e)},
+            suggestion="проверьте, используете ли разрешимые операции"
+        )
+        return ProofResult(name, False, error.format(), span)
     return ProofResult(name, True, "requires => ensures", span)
 
 
@@ -2098,3 +2199,62 @@ def verify_module(module) -> List[ProofResult]:
         if isinstance(decl, Function):
             results.append(verify_function(module, decl))
     return results
+
+
+def verify_module_detailed(module) -> List[tuple]:
+    """Проверить обязательства всех функций модуля с детальными ошибками.
+    
+    Возвращает список (fn_name, ProofResult, VerificationError|None).
+    Для непройденных функций содержит структурированную ошибку.
+    """
+    results = []
+    for decl in module.decls:
+        if isinstance(decl, Function):
+            proof = verify_function(module, decl)
+            error = None
+            if not proof.proven:
+                # Пытаемся извлечь структурированную ошибку
+                error = _extract_structured_error(decl, proof)
+            results.append((decl.name, proof, error))
+    return results
+
+
+def _extract_structured_error(fn, proof: ProofResult):
+    """Извлечь структурированную ошибку из ProofResult."""
+    from axiomc.verifier import VerificationError
+    
+    # Рекурсия без measure
+    if "рекурсивная" in proof.obligation and "measure" in proof.obligation:
+        return VerificationError.recursion_without_measure(
+            fn_name=fn.name,
+            call_site=proof.obligation,
+            suggested_measure=None  # TODO: попытаться вывести
+        )
+    
+    # Деление на переменную
+    if "деление" in proof.obligation and "переменную" in proof.obligation:
+        # Извлекаем делитель из сообщения
+        import re
+        match = re.search(r'деление на (.+?) вне фрагмента', proof.obligation)
+        divisor = match.group(1) if match else "?"
+        return VerificationError.division_by_variable(
+            fn_name=fn.name,
+            divisor=divisor
+        )
+    
+    # Нелинейная операция
+    if "нелинейное" in proof.obligation or "нелинейное умножение" in proof.obligation:
+        return VerificationError.nonlinear_operation(
+            fn_name=fn.name,
+            expression=proof.obligation,
+            operation="нелинейное умножение"
+        )
+    
+    # Общий случай
+    return VerificationError(
+        fn_name=fn.name,
+        error_type="unproven",
+        message=proof.obligation,
+        context={},
+        suggestion=None
+    )

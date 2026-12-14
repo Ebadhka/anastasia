@@ -78,18 +78,27 @@ def cmd_verify(args: argparse.Namespace) -> int:
         else:
             print(f"module error: {e}", file=sys.stderr)
         return 1
-    from .verifier import verify_module
-    results = verify_module(module)
+    from .verifier import verify_module_detailed
+    results = verify_module_detailed(module)
     if args.json:
         from .diagnostics import from_verifier
-        print(to_json(from_verifier(results, args.file)))
-        return 0 if all(r.proven for r in results) else 1
+        # Извлекаем ProofResult для обратной совместимости
+        proof_results = [r[1] for r in results]
+        print(to_json(from_verifier(proof_results, args.file)))
+        return 0 if all(r.proven for r in proof_results) else 1
+    
     proven = 0
-    for r in results:
-        status = "proven " if r.proven else "unknown"
-        print(f"{status} {r.fn_name}: {r.obligation}")
-        if r.proven:
+    for fn_name, proof, error in results:
+        if proof.proven:
+            print(f"proven  {fn_name}: {proof.obligation}")
             proven += 1
+        else:
+            # Используем структурированную ошибку если есть
+            if error:
+                print(error.format())
+            else:
+                print(f"unknown {fn_name}: {proof.obligation}")
+    
     unknown = len(results) - proven
     print(f"verification: {len(results)} обязательств, "
           f"доказано {proven}, неизвестно {unknown}")

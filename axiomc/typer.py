@@ -201,12 +201,43 @@ class TypeError_:
             message = f"привязка '{name}': {got} не присваивается к {expected}"
         else:
             message = f"{got} не соответствует {expected}"
+        # Автоматическая подсказка на основе типов
+        if suggestion is None:
+            suggestion = cls._auto_suggestion(expected, got, name)
         return cls(
             line=line, col=col, error_type="type_mismatch",
             message=message,
             expected=expected, got=got, context=context,
             suggestion=suggestion,
         )
+
+    @staticmethod
+    def _auto_suggestion(expected: str, got: str, name: str = None) -> str:
+        """Автоматическая подсказка исправления на основе типов."""
+        # Числовые преобразования
+        numeric = {"Int", "Decimal", "Bool"}
+        if expected in numeric and got in numeric:
+            return f"Добавьте явное преобразование: {expected}({got}) или измените тип переменной на {expected}"
+        if got == "Str" and expected == "Int":
+            return "Строку можно преобразовать в число: int(s) если s — корректное числовое значение"
+        if got == "Int" and expected == "Str":
+            return f"Число можно преобразовать в строку: str({got}) или используйте форматирование"
+        # Символы и строки
+        if got == "Char" and expected == "Str":
+            return "Символ можно обернуть в строку: Str(c)"
+        if got == "Str" and expected == "Char":
+            return "Строку можно использовать как символ, если длина ровно 1"
+        # Векторы
+        if got == "Vec" and expected in numeric:
+            return "Получен вектор, ожидается число. Используйте len(v) для получения длины"
+        if got in numeric and expected == "Vec":
+            return "Число нельзя преобразовать в вектор напрямую"
+        # Option/Result
+        if got == "Option" and expected != "Option":
+            return "Получен Option<T>. Разверните через match или используйте unwrap()"
+        if expected == "Option" and got != "Option":
+            return f"Оберните значение в Some(): Some({got})"
+        return None
 
     @classmethod
     def arity_mismatch(cls, line, col, expected, got, context=None):

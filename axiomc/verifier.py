@@ -133,6 +133,22 @@ class VerificationError:
         )
 
 
+    @classmethod
+    def unproven_obligation(cls, fn_name: str, obligation: str,
+                           attempted_proof: str = None) -> "VerificationError":
+        """Ошибка: обязательство не доказано."""
+        context = {"цель": obligation}
+        if attempted_proof:
+            context["попытка доказательства"] = attempted_proof
+        return cls(
+            fn_name=fn_name,
+            error_type="unproven",
+            message="обязательство ensures не доказано",
+            context=context,
+            suggestion="проверьте логику функции или добавьте аннотацию для верификатора"
+        )
+
+
 # ---------------------------------------------------------------------------
 # Значения: линейные формы и записи доменных типов
 # ---------------------------------------------------------------------------

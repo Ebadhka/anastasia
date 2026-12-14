@@ -103,6 +103,22 @@ def test_prove_unsupported():
     print("prove unsupported ok")
 
 
+def test_unproven_obligation():
+    """VerificationError.unproven_obligation — структурированная ошибка."""
+    from axiomc.verifier import VerificationError
+    err = VerificationError.unproven_obligation(
+        "fact", "result == a * b", attempted_proof="linear arithmetic failed")
+    assert err.error_type == "unproven"
+    assert err.fn_name == "fact"
+    assert "цель" in err.context
+    assert err.context["цель"] == "result == a * b"
+    assert err.suggestion is not None
+    formatted = err.format()
+    assert "fact" in formatted
+    assert "не доказано" in formatted
+    print("✓ test_unproven_obligation")
+
+
 def main():
     test_parse_lin()
     test_prove_simple()
@@ -111,6 +127,7 @@ def main():
     test_prove_conjunction()
     test_prove_or_not()
     test_prove_unsupported()
+    test_unproven_obligation()
     print("ALL OK")
 
 

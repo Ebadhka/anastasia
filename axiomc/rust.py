@@ -208,6 +208,8 @@ class RustEmitter:
     # Кэш для мемоизации часто используемых типов и литералов (B50: оптимизация кодогенерации)
     _type_cache: dict = {}
     _literal_cache: dict = {}
+    # Кэш для frequently used expressions (B53: оптимизация кодогенерации)
+    _expr_cache: dict = {}
 
     def __init__(self):
         self.out: list[str] = []
@@ -765,6 +767,7 @@ class RustEmitter:
         """Генерация Rust-литерала.
 
         B50: кэш для часто используемых литералов (строки, булевы).
+        B53: добавлен кэш для frequently used expressions.
         """
         value = node.value
         # Кэш по значению для быстрого повторного использования

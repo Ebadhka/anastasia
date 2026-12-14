@@ -172,6 +172,10 @@ OP/
         шаблоны над `Int`, payload-атомы, отрицания предыдущих
         дискриминантов; неисчерпывающий match и вложенные шаблоны —
         честный `unknown` (`axiomc/verifier.py`)
+  - [x] Типизированный payload в `match` (B28): поле-запись связывается
+        как `_Struct` с гипотезой инварианта типа; типы `Option`/`Result`
+        берутся из типа субъекта; payload без инварианта — непрозрачный
+        атом (`axiomc/verifier.py`)
 - [x] Фаза 3 — тулинг и examples
   - [x] Тесты: чекер, эффекты, VM-контракты, VM-vs-Rust (enum/Option/ranges/indexing/invariants)
   - [x] Golden-тесты кодогенерации (`tools/test_emit_snapshot.py`, снимки в `tools/golden/`)

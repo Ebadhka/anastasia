@@ -344,6 +344,8 @@ class VM:
                 preds = []
                 for pred_name, pred_params, pred_body in decl.predicates:
                     preds.append((pred_name, pred_params, pred_body))
+                    # Регистрируем предикат как функцию для вызова
+                    self._register_predicate(pred_name, pred_params, pred_body)
                 self.trait_predicates[decl.name] = preds
         # функция с именем entry как точка входа (если задана)
         if entry in self.functions:
@@ -353,6 +355,23 @@ class VM:
             if isinstance(decl, Function) and not decl.params:
                 return self.call_function(decl, [])
         raise AxiomError(f"нет функции-входа '{entry}'")
+
+    # --------------------------------------------------------------- предикаты
+    def _register_predicate(self, name: str, params: List[str], body):
+        """Регистрирует предикат трейта как вызываемую функцию."""
+        # Создаём Function из тела предиката
+        # Тело предиката — это выражение, оборачиваем в Return
+        from axiomc.ast import Return
+        fn = Function(
+            name=name,
+            params=[Param(p, None) for p in params],
+            return_ty=None,
+            effects=None,
+            requires=[],
+            ensures=[],
+            body=[Return(body)],
+        )
+        self.functions[name] = fn
 
     # --------------------------------------------------------------- функции
     def call_function(self, fn: Function, args: List[Any]) -> Any:
@@ -685,18 +704,6 @@ class VM:
         if isinstance(callee, Name):
             if callee.name in self.functions:
                 return self.call_function(self.functions[callee.name], args)
-            # проверка предикатов трейтов
-            if callee.name in self.trait_predicates:
-                preds = self.trait_predicates[callee.name]
-                # ищем предикат с таким именем
-                for pred_name, pred_params, pred_body in preds:
-                    if pred_name == callee.name:
-                        # создаём замыкание для выполнения тела предиката
-                        pred_env = Env(self.globals)
-                        for i, p in enumerate(pred_params):
-                            if i < len(args):
-                                pred_env.define(p, args[i])
-                        return self.eval_expr(pred_body, pred_env)
             if env.has(callee.name):
                 fn = env.get(callee.name)
                 if callable(fn):

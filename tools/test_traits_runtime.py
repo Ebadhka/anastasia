@@ -28,15 +28,30 @@ def run_axiom(src: str) -> str:
 
 
 def test_trait_predicate():
-    """Вызов предиката трейта.
-    
-    ИЗВЕСТНОЕ ОГРАНИЧЕНИЕ: предикаты трейтов пока не выполняются в рантайме.
-    Это будет реализовано в следующей версии.
-    """
-    # TODO: Реализовать выполнение предикатов трейтов в рантайме
-    # Пока что просто проверяем, что код парсится
-    pass
-    print("✓ test_trait_predicate (ограничение: предикаты не выполняются)")
+    """Вызов предиката трейта."""
+    src = """
+module test
+
+trait Eq {
+  predicate equals(self, other) { self == other }
+}
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    let a = 42;
+    let b = 42;
+    if equals(a, b) {
+        return 1;
+    }
+    return 0;
+}
+"""
+    result = run_axiom(src)
+    assert result == "1", f"Ожидалось 1, получено {result}"
+    print("✓ test_trait_predicate")
 
 
 if __name__ == "__main__":

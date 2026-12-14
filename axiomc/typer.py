@@ -1096,7 +1096,9 @@ class Typer:
             if fn.is_async and not getattr(self, '_in_async', False):
                 self._error(expr.span,
                             f"async-функция '{fn.name}' не может вызываться "
-                            f"из синхронного контекста")
+                            f"из синхронного контекста. "
+                            f"Добавьте await перед вызовом или оберните "
+                            f"код в async-функцию.")
             # B51: Вывод типов для дженерик-функций.
             # Собираем маппинг generic_name -> конкретный тип из аргументов.
             generic_map: dict[str, TypeRef] = {}
@@ -1119,9 +1121,7 @@ class Typer:
             # Результат async-функции — Task(t); при проверке
             # типизируем его как inner (await развернёт Task -> t).
             if fn.is_async and ret_ty is not None:
-                inner = self._unwrap_task(ret_ty)
-                if inner is not None:
-                    ret_ty = inner
+                ret_ty = self._unwrap_task(ret_ty) or ret_ty
             # Проверка эффектов
             callee_eff = self.effects.get(fn.name, frozenset({"pure"}))
             current_eff = self.current_effect or frozenset({"pure"})

@@ -566,8 +566,9 @@ class VM:
         if isinstance(expr, UnaryOp):
             return self.eval_unary(expr, env)
         if isinstance(expr, Await):
-            # Await: в текущей модели VM асинхронность не реализуем,
-            # просто вычисляем inner (как синхронное выражение).
+            # B52: await — синхронное ожидание в текущей модели VM.
+            # Асинхронность не реализуем: вычисляем inner как синхронное
+            # выражение (await разворачивает результат).
             return self.eval_expr(expr.inner, env)
         if isinstance(expr, Range):
             return self.eval_range(expr, env)

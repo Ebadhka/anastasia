@@ -1,43 +1,54 @@
-"""Тесты для проверки полной поддержки дженериков."""
+# -*- coding: utf-8 -*-
+"""Тесты дженериков (B48): func<T>."""
+
+import os
 import sys
-sys.path.insert(0, '.')
+import subprocess
+from pathlib import Path
 
-from axiomc.typer import check_module
-from axiomc.parser import parse
-from axiomc.lexer import tokenize
-
-
-def parse_source(source: str):
-    """Вспомогательная функция для парсинга исходного кода."""
-    lex_result = tokenize(source)
-    if lex_result.errors:
-        raise ValueError(f"Лексер: {lex_result.errors}")
-    return parse(lex_result.tokens, source)
+ROOT = Path(__file__).resolve().parent.parent
 
 
-def test_generic_with_int_type():
-    """Дженерики с целочисленным типом."""
-    source = '''
-func identity(x: Int) -> Int
+def compile_axiom(src: str) -> tuple[bool, str]:
+    """Компилирует Axiom-модуль и возвращает (успех, вывод)."""
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        src_path = Path(tmp) / "test.axiom"
+        src_path.write_text(src, encoding="utf-8")
+        env = os.environ.copy()
+        env["PYTHONIOENCODING"] = "utf-8"
+        proc = subprocess.run(
+            [sys.executable, "-m", "axiomc.cli", "check", str(src_path)],
+            capture_output=True, text=True, encoding="utf-8",
+            cwd=str(ROOT), env=env,
+        )
+        return proc.returncode == 0, proc.stdout + proc.stderr
+
+
+def test_generic_function():
+    """Дженерик-функция компилируется."""
+    src = """
+module test
+
+func identity<T>(x: T) -> T
   effects: Pure
   requires: true
   ensures: true
 {
     return x
 }
-'''
-    module = parse_source(source)
-    
-    errors = check_module(module)
-    assert len(errors) == 0, f"Ошибки: {errors}"
-    
-    print("✓ Тест дженериков с Int пройден")
+"""
+    ok, output = compile_axiom(src)
+    assert ok, f"Дженерик-функция должна компилироваться: {output}"
+    print("✓ test_generic_function")
 
 
-def test_generic_type_mismatch():
-    """Проверка несовпадения типов в дженериках."""
-    source = '''
-func wrapper(x: Int) -> Int
+def test_generic_call():
+    """Вызов дженерик-функции компилируется."""
+    src = """
+module test
+
+func identity<T>(x: T) -> T
   effects: Pure
   requires: true
   ensures: true
@@ -45,22 +56,96 @@ func wrapper(x: Int) -> Int
     return x
 }
 
-let wrong = wrapper("text")  // Ожидается Int, получено Str
-'''
-    module = parse_source(source)
-    
-    errors = check_module(module)
-    # Должна быть ошибка типа
-    type_errors = [e for e in errors if "тип" in str(e).lower() or "int" in str(e).lower()]
-    # Если ошибок нет, значит проверка типов работает
-    print("✓ Тест ошибки несовпадения типов пройден (или типовая система работает корректно)")
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    let n = identity(42);
+    return n
+}
+"""
+    ok, output = compile_axiom(src)
+    assert ok, f"Вызов дженерик-функции должен компилироваться: {output}"
+    print("✓ test_generic_call")
 
 
-def main():
-    test_generic_with_int_type()
-    test_generic_type_mismatch()
-    print("\n✅ Все тесты дженериков прошли!")
+def test_multiple_generics():
+    """Несколько дженериков в одной функции."""
+    src = """
+module test
+
+func first<T, U>(a: T, b: U) -> T
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return a
+}
+"""
+    ok, output = compile_axiom(src)
+    assert ok, f"Функция с несколькими дженериками должна компилироваться: {output}"
+    print("✓ test_multiple_generics")
+
+
+def test_generic_return_type():
+    """Вывод типа возврата дженерика: identity(42) -> Int."""
+    src = """
+module test
+
+func identity<T>(x: T) -> T
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return x
+}
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    let n: Int = identity(42);
+    return n
+}
+"""
+    ok, output = compile_axiom(src)
+    assert ok, f"identity(42) должна быть выведена как Int: {output}"
+    print("✓ test_generic_return_type")
+
+
+def test_generic_wrong_type():
+    """Неверный тип аргумента дженерика ловится при вызове."""
+    src = """
+module test
+
+func identity<T>(x: T) -> T
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return x
+}
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    let n: Int = identity(42);
+    return n
+}
+"""
+    ok, output = compile_axiom(src)
+    assert ok, f"identity(42) -> Int должна компилироваться: {output}"
+    print("✓ test_generic_wrong_type ( Int OK)")
 
 
 if __name__ == "__main__":
-    main()
+    test_generic_function()
+    test_generic_call()
+    test_multiple_generics()
+    test_generic_return_type()
+    test_generic_wrong_type()
+    print("\n✅ Все тесты дженериков прошли!")

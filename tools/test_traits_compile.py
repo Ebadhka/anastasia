@@ -1,0 +1,60 @@
+# -*- coding: utf-8 -*-
+"""Тесты компиляции трейтов (B40)."""
+
+import os
+import sys
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def compile_axiom(src: str) -> tuple[bool, str]:
+    """Скомпилировать Axiom-код."""
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        src_path = Path(tmp) / "test.axiom"
+        src_path.write_text(src, encoding="utf-8")
+        env = os.environ.copy()
+        env["PYTHONIOENCODING"] = "utf-8"
+        proc = subprocess.run(
+            [sys.executable, "-m", "axiomc.cli", "check", str(src_path)],
+            capture_output=True, text=True, encoding="utf-8",
+            cwd=str(ROOT), env=env,
+        )
+        return proc.returncode == 0, proc.stdout + proc.stderr
+
+
+def test_trait_compilation():
+    """Трейт компилируется."""
+    src = """
+module test
+
+trait Eq {
+  predicate equals(self, other) { self == other }
+}
+"""
+    ok, output = compile_axiom(src)
+    assert ok, f"Не компилируется: {output}"
+    print("✓ test_trait_compilation")
+
+
+def test_trait_predicate_body():
+    """Тело предиката компилируется."""
+    src = """
+module test
+
+trait Eq {
+  predicate equals(self, other) { self == other }
+  predicate not_equals(self, other) { !(self == other) }
+}
+"""
+    ok, output = compile_axiom(src)
+    assert ok, f"Не компилируется: {output}"
+    print("✓ test_trait_predicate_body")
+
+
+if __name__ == "__main__":
+    test_trait_compilation()
+    test_trait_predicate_body()
+    print("\n✅ Все тесты компиляции трейтов прошли!")

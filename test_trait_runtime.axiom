@@ -1,0 +1,19 @@
+module test
+
+trait Eq {
+  predicate equals(self, other) { self == other }
+}
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    // Проверяем, что предикат работает
+    let a = 42;
+    let b = 42;
+    if equals(a, b) {
+        return 1;
+    }
+    return 0;
+}

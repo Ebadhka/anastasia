@@ -832,6 +832,62 @@ func odd(k: Int) -> Int
 }
 """
 
+MUTUAL_ARITY = """
+module t_mutual_arity
+
+func even(n: Int) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: result >= 0
+  measure: n
+{
+    if n == 0 {
+        return 0
+    }
+    return odd(n - 1, 0)
+}
+
+func odd(n: Int, acc: Int) -> Int
+  effects: Pure
+  requires: n >= 0 and acc >= 0
+  ensures: result >= 0
+  measure: n
+{
+    if n == 0 {
+        return acc
+    }
+    return even(n - 1)
+}
+"""
+
+MUTUAL_ARITY_MISMATCH = """
+module t_mutual_arity_mismatch
+
+func even(n: Int) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: result >= 0
+  measure: n
+{
+    if n == 0 {
+        return 0
+    }
+    return odd(n - 1, 0)
+}
+
+func odd(n: Int, acc: Int) -> Int
+  effects: Pure
+  requires: n >= 0 and acc >= 0
+  ensures: result >= 0
+  measure: n + acc
+{
+    if n == 0 {
+        return acc
+    }
+    return even(n - 1)
+}
+"""
+
 RECURSIVE_MUTUAL_GROUP = """
 module t_recursive_mutual_group
 
@@ -1279,6 +1335,30 @@ def test_mutual_measure_mismatch_unknown():
     print("verifier: mutual measure mismatch unknown ok")
 
 
+def test_mutual_arity_proven():
+    # B25: общая мера сравнивается по реально используемым именам, поэтому
+    # разные арности не мешают: even(n) и odd(n, acc) с мерой `n` — общая
+    # мера, оба узла доказуемы.
+    mod = _module(MUTUAL_ARITY)
+    fns = {d.name: d for d in mod.decls if isinstance(d, Function)}
+    for name in ("even", "odd"):
+        r = verify_function(mod, fns[name])
+        assert r.proven, (name, r)
+    print("verifier: mutual measure arity proven ok")
+
+
+def test_mutual_arity_mismatch_unknown():
+    # Разные арности не оправдывают разные меры: `n` против `n + acc` —
+    # используемые имена не биективны, честный unknown.
+    mod = _module(MUTUAL_ARITY_MISMATCH)
+    fns = {d.name: d for d in mod.decls if isinstance(d, Function)}
+    for name in ("even", "odd"):
+        r = verify_function(mod, fns[name])
+        assert not r.proven, (name, r)
+        assert "не совпадают" in r.obligation, r.obligation
+    print("verifier: mutual measure arity mismatch unknown ok")
+
+
 def test_mutual_group_missing_measure_unknown():
     # У члена группы нет measure — индукция для всей группы невозможна.
     mod = _module(RECURSIVE_MUTUAL_GROUP)
@@ -1332,6 +1412,8 @@ def main():
     test_mutual_measured_proven()
     test_mutual_renamed_params_proven()
     test_mutual_measure_mismatch_unknown()
+    test_mutual_arity_proven()
+    test_mutual_arity_mismatch_unknown()
     test_mutual_group_missing_measure_unknown()
     print("ALL OK")
 

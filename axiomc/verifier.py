@@ -373,11 +373,38 @@ def _mutating_param_indices(module):
     return funcs, mut
 
 
+# B36: Встроенные функции уровня ядра (BUILTINS в vm.py).
+# Для верификатора у них тривиальный контракт: нет требований,
+# результат — непрозрачный атом. Это снимает ошибку «нет контракта
+# вызываемой функции» для стандартных операций.
+_BUILTIN_NAMES = frozenset({"ord", "chr", "char_at", "map", "filter",
+                             "fold", "len"})
+
+
+def _builtin_contracts(module) -> dict:
+    """Тривиальные контракты для встроенных функций."""
+    contracts = {}
+    for name in _BUILTIN_NAMES:
+        contracts[name] = {
+            "params": [],  # арность не проверяется у builtins
+            "param_tys": [],
+            "ret_ty": None,  # тип результата не важен для верификатора
+            "requires": [],
+            "ensures": [],
+            "reassigned": set(),
+            "mutates": set(),
+            "measure": None,
+        }
+    return contracts
+
+
 def _module_contracts(module) -> dict:
     """name -> контракт функции по всем функциям модуля."""
     contracts = {}
     if module is None:
         return contracts
+    # B36: тривиальные контракты для builtins
+    contracts.update(_builtin_contracts(module))
     funcs, mut = _mutating_param_indices(module)
     for name, decl in funcs.items():
         pidx = {p.name: i for i, p in enumerate(decl.params)}
@@ -1108,7 +1135,9 @@ class _Lin:
         if contract is None:
             raise UnsupportedError(
                 f"нет контракта вызываемой функции {name!r}")
-        if len(call.args) != len(contract["params"]):
+        # B36: для builtins арность не проверяется — у них тривиальный
+        # контракт с пустыми params, но реальные вызовы имеют аргументы.
+        if name not in _BUILTIN_NAMES and len(call.args) != len(contract["params"]):
             raise UnsupportedError(f"вызов {name}: несовпадение арности")
         arg_vals = [self.value(a) for a in call.args]
         # Ссылочная семантика: если вызываемый может изменить запись-аргумент,

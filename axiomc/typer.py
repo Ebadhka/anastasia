@@ -34,6 +34,7 @@ from .ast import (
     ExprStmt, BinOp, UnaryOp, Range, Literal, Name, Call, FieldAccess,
     MatchExpr, Paren, TypeRef, PatternName, PatternCall, Index, VecLit,
     EnumDecl, StructDecl, StructLit, Old, FieldAssign, Lambda,
+    TraitDecl, TraitImpl,
 )
 
 # ---------------------------------------------------------------------------
@@ -173,6 +174,10 @@ class Typer:
         # Имя варианта -> (имя перечисления, Variant). Для юнит-вариантов
         # и конструкторов; Some/None/Ok/Err обрабатываются отдельно.
         self.variants: dict = {}
+        # Трейты: имя -> TraitDecl
+        self.traits: dict = {}
+        # Имплементации трейтов: (trait_name, type_name) -> TraitImpl
+        self.trait_impls: dict = {}
         # Имя привязки -> можно ли ей присваивать: `var` и параметры —
         # можно, `let` и переменная цикла — нельзя (docs/02 §10).
         self._mut: Dict[str, bool] = {}
@@ -211,7 +216,28 @@ class Typer:
                     self._error(decl.span,
                                 f"тип '{decl.name}' уже определён")
                 self.types[decl.name] = decl
-        # Проход 1.5: инварианты объявленных типов. Выражение инварианта
+            elif isinstance(decl, TraitDecl):
+                if decl.name in self.traits:
+                    self._error(decl.span,
+                                f"трейт '{decl.name}' уже определён")
+                self.traits[decl.name] = decl
+            elif isinstance(decl, TraitImpl):
+                key = (decl.trait_name, decl.type_name)
+                if key in self.trait_impls:
+                    self._error(decl.span,
+                                f"имплементация трейта '{decl.trait_name}' "
+                                f"для типа '{decl.type_name}' уже определена")
+                self.trait_impls[key] = decl
+        # Проход 1.5: проверка имплементаций трейтов.
+        for impl in module.decls:
+            if isinstance(impl, TraitImpl):
+                if impl.trait_name not in self.traits:
+                    self._error(impl.span,
+                                f"трейт '{impl.trait_name}' не определён")
+                if impl.type_name not in self.types:
+                    self._error(impl.span,
+                                f"тип '{impl.type_name}' не определён")
+        # Проход 1.6: инварианты объявленных типов. Выражение инварианта
         # вычисляется в окружении полей самого типа: каждое поле доступно
         # под своим именем с объявленным типом.
         for decl in module.decls:

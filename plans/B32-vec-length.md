@@ -59,9 +59,8 @@
 ## Коммиты
 
 - [x] B32.0: этот план.
-- [x] B32.1: `_Vec`, `len`, индексация, `push` в `_Call`/`_Lin` (черновик;
-      тесты на `len`/`push`/`index` не проходят — нужно пробросить `types`
-      в `_Lin` при создании в `_BodyWalker`).
+- [x] B32.1: `_Vec`, `len`, индексация, `push` в `_Call`/`_Lin`;
+      добавлен метод `_make_lin` в `_BodyWalker` для проброса `types`.
 - [ ] B32.2: `for x in xs` — десугаринг в `while` + тесты.
 - [ ] B32.3: docs (`05-verification.md`, README), отметка плана, гейт.
 

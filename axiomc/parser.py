@@ -417,8 +417,12 @@ class Parser:
             var_ty = self.parse_type()
         self.expect_kw("in")
         iterable = self.parse_expr()
+        invariant = None
+        if self.at_kw("invariant"):
+            self.next()
+            invariant = self.parse_expr()
         body = self.parse_block()
-        return For(var.text, var_ty, iterable, body)
+        return For(var.text, var_ty, iterable, body, invariant=invariant)
 
     def parse_while(self):
         from .ast import While

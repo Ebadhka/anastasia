@@ -241,6 +241,10 @@ class For:
     var_ty: Optional[TypeRef]
     iterable: Expr
     body: List[object] = field(default_factory=list)
+    # B31: необязательный инвариант `for i in a..b invariant I` — видит
+    # переменную цикла и внешние имена; верификатор десугарирует диапазон
+    # в while с этим инвариантом (без него — авто `i >= a`).
+    invariant: Optional[Expr] = None
     span: tuple = ()
 
 

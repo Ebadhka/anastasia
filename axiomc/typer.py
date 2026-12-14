@@ -396,6 +396,11 @@ class Typer:
             try:
                 for s in stmt.body:
                     self._check_stmt(s, body_env)
+                if stmt.invariant is not None:
+                    # B31: инвариант for видит переменную цикла и внешние имена.
+                    self._check_bool(
+                        self._check_expr(stmt.invariant, body_env),
+                        stmt.span, "invariant")
             finally:
                 self._mut = saved_mut
         elif isinstance(stmt, While):

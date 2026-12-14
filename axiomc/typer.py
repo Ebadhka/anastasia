@@ -570,6 +570,7 @@ class Typer:
                 env[gp.name] = TypeRef(gp.name)
         self.current_return_ty = fn.return_ty
         # B52: флаг асинхронности — await разрешён только внутри async
+        old_async = getattr(self, '_in_async', False)
         self._in_async = fn.is_async
         # Параметры мутабельны: на этом держатся канонические циклы
         # (examples/lexer.axiom), docs этого не запрещают.
@@ -595,8 +596,12 @@ class Typer:
                                  pred.span, "ensures")
         finally:
             self._in_ensures = False
-        for stmt in fn.body:
-            self._check_stmt(stmt, env)
+        try:
+            for stmt in fn.body:
+                self._check_stmt(stmt, env)
+        finally:
+            # Восстановить асинхронный флаг при выходе из функции
+            self._in_async = old_async
         # Неиспользуемые привязки — предупреждение (см. docs/05).
         for name, span in self._bound:
             if name not in self._used:
@@ -818,7 +823,8 @@ class Typer:
                             "await используется вне async-функции: "
                             "пометьте функцию ключевым словом async")
             inner_t = self._check_expr(expr.inner, env)
-            return inner_t
+            # B52: await даёт обёртку Task(inner)
+            return self._await_result(inner_t)
         if isinstance(expr, Call):
             return self._check_call(expr, env)
         if isinstance(expr, FieldAccess):
@@ -1086,20 +1092,22 @@ class Typer:
                     # Параметры с дженерик-типом: запоминаем конкретный тип
                     if param.ty.name not in generic_map and at is not None:
                         generic_map[param.ty.name] = at
-            # Подменяем дженерики на конкретные типы в возвращаемом типе
+            # B51: возвращаем конкретизированный тип результата.
             ret_ty = fn.return_ty
-            if ret_ty and fn.type_params:
-                # Подставляем конкретные типы вместо generic-имён
-                resolved = self._resolve_type(ret_ty, generic_map)
-                if resolved and not type_eq(resolved, ret_ty):
-                    # Возвращаем конкретный тип для последующей проверки
-                    pass
+            if ret_ty and fn.type_params and generic_map:
+                ret_ty = self._resolve_type(ret_ty, generic_map)
             # Система эффектов (docs §5.2): множество эффектов callee
             # должно входить в множество эффектов окружающей функции.
             # Pure — нейтральный элемент: pure ⊆ любое множество, а
             # pure-вызов разрешён всегда.
             callee_eff = self.effects.get(fn.name, frozenset({"pure"}))
             current_eff = self.current_effect or frozenset({"pure"})
+            # B52: вызов async-функции разрешён только внутри async-контекста.
+            callee_is_async = fn.is_async
+            if callee_is_async and not getattr(self, '_in_async', False):
+                self._error(expr.span,
+                            f"async-функция '{fn.name}' не может вызываться "
+                            f"из синхронного контекста")
             missing = callee_eff - frozenset({"pure"}) - current_eff
             if missing:
                 names = ", ".join(sorted(missing))
@@ -1134,7 +1142,16 @@ class Typer:
                 return TypeRef(ty.name, new_args)
         return ty
 
-    @staticmethod
+    def _await_result(self, ty: Optional[TypeRef]) -> Optional[TypeRef]:
+        """Результат выражения ``await expr`` (B52): обёртка Task.
+
+        Типы, равные Task, разворачиваются (вложенный await не нужен);
+        None (не выводимый тип) сохраняется как есть.
+        """
+        if ty is None or ty.name == "Task":
+            return ty
+        return TypeRef("Task", [ty])
+
     @staticmethod
     def _builtin_arg_ok(pty, at: Optional[TypeRef]) -> bool:
         """Сравнить тип аргумента встроенной функции с объявленным.

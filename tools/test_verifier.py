@@ -934,6 +934,78 @@ func f(n: Int) -> Int
 }
 """
 
+LOOP_BRANCH = """
+module t_loop_branch
+
+func f(n: Int) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: result >= 0
+{
+    var i: Int = 0
+    var s: Int = 0
+    while i < n invariant i >= 0 and s >= 0 {
+        if i >= 0 {
+            s = s + 2
+        } else {
+            s = s + 1
+        }
+        i = i + 1
+    }
+    return i
+}
+"""
+
+LOOP_BRANCH_BAD = """
+module t_loop_branch_bad
+
+func f(n: Int) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: result >= 0
+{
+    var i: Int = 0
+    var s: Int = 0
+    while i < n invariant i >= 0 and s >= 0 {
+        if i >= 0 {
+            s = s - 1
+        } else {
+            s = s + 1
+        }
+        i = i + 1
+    }
+    return i
+}
+"""
+
+LOOP_BRANCH_CALL = """
+module t_loop_branch_call
+
+func dec(x: Int) -> Int
+  effects: Pure
+  requires: x >= 1
+  ensures: result >= 0
+{
+    return x - 1
+}
+
+func f(n: Int) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: result >= 0
+{
+    var i: Int = n
+    while i > 0 invariant i >= 0 {
+        if i >= 1 {
+            i = dec(i)
+        } else {
+            i = 0
+        }
+    }
+    return i
+}
+"""
+
 ENS_CALL = """
 module t_ens_call
 
@@ -1206,13 +1278,40 @@ def test_if_paths_unknown():
     print("verifier: if/else unknown ok")
 
 
-def test_if_in_loop_unsupported():
-    # Ветвление внутри тела цикла вне фрагмента (сохранность инварианта
-    # по путям пока не поддерживается) — честный unknown.
+def test_if_in_loop_proven():
+    # B26: ветвление внутри тела цикла теперь path-sensitive — сохранность
+    # инварианта проверяется на каждом пути, поэтому цикл доказуем.
     mod, fn = _fn(IF_IN_LOOP, "f")
     r = verify_function(mod, fn)
-    assert not r.proven and "ветвления" in r.obligation, r
-    print("verifier: if in loop unknown ok")
+    assert r.proven, r
+    print("verifier: if in loop proven ok")
+
+
+def test_loop_branch_preservation_proven():
+    # B26: обе ветви присваивают, инвариант сохраняется на каждом пути.
+    mod, fn = _fn(LOOP_BRANCH, "f")
+    r = verify_function(mod, fn)
+    assert r.proven, r
+    print("verifier: loop branch proven ok")
+
+
+def test_loop_branch_preservation_unknown():
+    # В then-ветви s = s - 1: инвариант s >= 0 не сохраняется — честный
+    # unknown именно про сохранность, а не про «ветвления».
+    mod, fn = _fn(LOOP_BRANCH_BAD, "f")
+    r = verify_function(mod, fn)
+    assert not r.proven and "сохранность" in r.obligation, r
+    print("verifier: loop branch bad unknown ok")
+
+
+def test_loop_branch_call_requires_proven():
+    # Вызов в ветви видит её условие: dec(i) требует i >= 1, а ветвь
+    # выполняется при i >= 1 — requires доказан, цикл доказуем.
+    mod = _module(LOOP_BRANCH_CALL)
+    fns = {d.name: d for d in mod.decls if isinstance(d, Function)}
+    r = verify_function(mod, fns["f"])
+    assert r.proven, r
+    print("verifier: loop branch call requires proven ok")
 
 
 def test_call_in_ensures_checked():
@@ -1399,7 +1498,10 @@ def main():
     test_call_in_loop_sees_updated_state()
     test_if_paths_proven()
     test_if_paths_unknown()
-    test_if_in_loop_unsupported()
+    test_if_in_loop_proven()
+    test_loop_branch_preservation_proven()
+    test_loop_branch_preservation_unknown()
+    test_loop_branch_call_requires_proven()
     test_call_in_ensures_checked()
     test_demo_module()
     test_recursive_unknown()

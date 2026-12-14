@@ -432,8 +432,8 @@ def _trait_predicate_contracts(module) -> dict:
     """B37: тривиальные контракты для предикатов трейтов.
 
     Каждый предикат трейта — чистая функция без требований и постусловий:
-    результат непрозрачен (верификатор не знает, что именно проверяет
-    предикат, но может использовать его как атом).
+    результат — Bool (верификатор знает тип, но не знает, что именно
+    проверяет предикат).
     """
     contracts = {}
     if module is None:
@@ -446,7 +446,7 @@ def _trait_predicate_contracts(module) -> dict:
             contracts[pred_name] = {
                 "params": list(pred_params),
                 "param_tys": [None] * len(pred_params),
-                "ret_ty": None,  # предикат возвращает Bool, непрозрачно
+                "ret_ty": "Bool",  # предикат возвращает Bool
                 "requires": [],
                 "ensures": [],
                 "reassigned": set(),

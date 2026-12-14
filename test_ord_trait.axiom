@@ -1,0 +1,35 @@
+module test
+
+// Трейт с несколькими предикатами
+trait Ord {
+  predicate less(self, other) { self < other }
+  predicate greater(self, other) { self > other }
+  predicate equal(self, other) { self == other }
+}
+
+// Реализация для Int
+impl Ord for Int {
+  predicate less(self, other) { self < other }
+  predicate greater(self, other) { self > other }
+  predicate equal(self, other) { self == other }
+}
+
+// Функция, использующая предикаты
+func sort_check(a: Int, b: Int) -> Bool
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return less(a, b)
+}
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    if sort_check(1, 2) {
+        return 1;
+    }
+    return 0;
+}

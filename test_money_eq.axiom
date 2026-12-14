@@ -1,0 +1,32 @@
+module test
+
+// Трейт для доменного типа
+trait Eq {
+  predicate equals(self, other) { self == other }
+}
+
+// Доменный тип
+type Money {
+  amount: Int
+}
+
+// Реализация для Money
+impl Eq for Money {
+  predicate equals(self, other) { self.amount == other.amount }
+}
+
+func test_eq(a: Money, b: Money) -> Bool
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return equals(a, b)
+}
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return 42
+}

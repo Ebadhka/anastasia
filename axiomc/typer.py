@@ -836,10 +836,9 @@ class Typer:
                             "await используется вне async-функции: "
                             "пометьте функцию ключевым словом async")
             inner_t = self._check_expr(expr.inner, env)
-            # B52: await даёт обёртку Task(inner)
-            # B52: await в async-контексте даёт Task(inner),
-            # но при проверке типа мы разворачиваем его до inner.
-            return inner_t
+            # B52: await разворачивает Task(t) → t (для вызова
+            # синхронной функции, которая даёт Task(t)).
+            return self._unwrap_task(inner_t)
         if isinstance(expr, Call):
             return self._check_call(expr, env)
         if isinstance(expr, FieldAccess):
@@ -1118,10 +1117,9 @@ class Typer:
             ret_ty = fn.return_ty
             if ret_ty and fn.type_params and generic_map:
                 ret_ty = self._resolve_type(ret_ty, generic_map)
-            # Результат async-функции — Task(t); при проверке
-            # типизируем его как inner (await развернёт Task -> t).
-            if fn.is_async and ret_ty is not None:
-                ret_ty = self._unwrap_task(ret_ty) or ret_ty
+            # B52: результат вызова async-функции — Task(t); t для await.
+            if fn.is_async and fn.return_ty is not None:
+                ret_ty = TypeRef("Task", [ret_ty])
             # Проверка эффектов
             callee_eff = self.effects.get(fn.name, frozenset({"pure"}))
             current_eff = self.current_effect or frozenset({"pure"})

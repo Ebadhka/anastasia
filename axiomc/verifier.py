@@ -398,8 +398,12 @@ def _builtin_contracts(module) -> dict:
     return contracts
 
 
-def _module_contracts(module) -> dict:
-    """name -> контракт функции по всем функциям модуля."""
+def _module_contracts(module, extra=None) -> dict:
+    """name -> контракт функции по всем функциям модуля.
+
+    `extra` — дополнительные контракты (например, предикаты трейтов,
+    B37), которые перекрывают или дополняют модульные.
+    """
     contracts = {}
     if module is None:
         return contracts
@@ -419,6 +423,36 @@ def _module_contracts(module) -> dict:
             "mutates": set(mut[name]),
             "measure": getattr(decl, "measure", None),
         }
+    if extra:
+        contracts.update(extra)
+    return contracts
+
+
+def _trait_predicate_contracts(module) -> dict:
+    """B37: тривиальные контракты для предикатов трейтов.
+
+    Каждый предикат трейта — чистая функция без требований и постусловий:
+    результат непрозрачен (верификатор не знает, что именно проверяет
+    предикат, но может использовать его как атом).
+    """
+    contracts = {}
+    if module is None:
+        return contracts
+    from .ast import TraitDecl
+    for decl in module.decls:
+        if not isinstance(decl, TraitDecl):
+            continue
+        for pred_name, pred_params, _pred_body in decl.predicates:
+            contracts[pred_name] = {
+                "params": list(pred_params),
+                "param_tys": [None] * len(pred_params),
+                "ret_ty": None,  # предикат возвращает Bool, непрозрачно
+                "requires": [],
+                "ensures": [],
+                "reassigned": set(),
+                "mutates": set(),
+                "measure": None,
+            }
     return contracts
 
 
@@ -2128,7 +2162,9 @@ def obligation_of(fn, module=None) -> dict:
     # (аннотация убывания).
     inductive = name in _cyclic_functions(module) and measure is not None
     group = _recursion_partners(module, name) if inductive else None
-    contracts = _module_contracts(module)
+    # B37: предикаты из трейтов — как гипотезы для верификатора
+    extra = _trait_predicate_contracts(module)
+    contracts = _module_contracts(module, extra)
     structs = _module_structs(module)
     enums = _module_enums(module)
     # B37: предикаты из трейтов — как гипотезы для верификатора

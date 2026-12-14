@@ -1,0 +1,25 @@
+module test
+
+trait Eq {
+  predicate equals(self, other) { self == other }
+}
+
+impl Eq for Int {
+  predicate equals(self, other) { self == other }
+}
+
+func test_eq(a: Int, b: Int) -> Bool
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return equals(a, b)
+}
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return 42
+}

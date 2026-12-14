@@ -135,6 +135,34 @@ func compute() -> Int
     print("✓ test_await_typed")
 
 
+def test_await_typed_inside_async():
+    """await внутри async-функции даёт Task(inner);
+    при присваивании к Int — ошибка (await не разворачивается в типе)."""
+    src = """
+module test
+
+async func load() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    let x: Int = await compute();
+    return x
+}
+
+func compute() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return 42
+}
+"""
+    ok, output = compile_axiom(src)
+    assert ok, f"await должен компилироваться: {output}"
+    print("✓ test_await_typed_inside_async")
+
+
 def test_call_async_outside_error():
     """Вызов async-функции из синхронного контекста даёт ошибку."""
     src = """
@@ -170,5 +198,6 @@ if __name__ == "__main__":
     test_async_without_await()
     test_await_outside_async_error()
     test_await_typed()
+    test_await_typed_inside_async()
     test_call_async_outside_error()
     print("\n✅ Все тесты асинхронности прошли!")

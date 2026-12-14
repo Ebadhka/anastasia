@@ -824,7 +824,9 @@ class Typer:
                             "пометьте функцию ключевым словом async")
             inner_t = self._check_expr(expr.inner, env)
             # B52: await даёт обёртку Task(inner)
-            return self._await_result(inner_t)
+            # B52: await в async-контексте даёт Task(inner),
+            # но при проверке типа мы разворачиваем его до inner.
+            return inner_t
         if isinstance(expr, Call):
             return self._check_call(expr, env)
         if isinstance(expr, FieldAccess):
@@ -1096,18 +1098,29 @@ class Typer:
             ret_ty = fn.return_ty
             if ret_ty and fn.type_params and generic_map:
                 ret_ty = self._resolve_type(ret_ty, generic_map)
+            # B52: результат async-функции — Task(t); при проверке
+            # типизируем его как inner (await развернёт Task -> t).
+            if fn.is_async and ret_ty is not None:
+                inner = self._unwrap_task(ret_ty)
+                if inner is not None:
+                    ret_ty = inner
             # Система эффектов (docs §5.2): множество эффектов callee
             # должно входить в множество эффектов окружающей функции.
             # Pure — нейтральный элемент: pure ⊆ любое множество, а
             # pure-вызов разрешён всегда.
             callee_eff = self.effects.get(fn.name, frozenset({"pure"}))
             current_eff = self.current_effect or frozenset({"pure"})
-            # B52: вызов async-функции разрешён только внутри async-контекста.
-            callee_is_async = fn.is_async
-            if callee_is_async and not getattr(self, '_in_async', False):
-                self._error(expr.span,
-                            f"async-функция '{fn.name}' не может вызываться "
-                            f"из синхронного контекста")
+            # B52: вызов async-функции из синхронного контекста запрещён;
+            # await развернёт Task(t) -> t (см. _unwrap_task).
+            if fn.is_async and not getattr(self, "_in_async", False):
+                self._error(
+                    expr.span,
+                    f"async-функция '{fn.name}' не может вызываться "
+                    f"из синхронного контекста")
+            if fn.is_async and ret_ty is not None:
+                inner = self._unwrap_task(ret_ty)
+                if inner is not None:
+                    ret_ty = inner
             missing = callee_eff - frozenset({"pure"}) - current_eff
             if missing:
                 names = ", ".join(sorted(missing))
@@ -1142,15 +1155,11 @@ class Typer:
                 return TypeRef(ty.name, new_args)
         return ty
 
-    def _await_result(self, ty: Optional[TypeRef]) -> Optional[TypeRef]:
-        """Результат выражения ``await expr`` (B52): обёртка Task.
-
-        Типы, равные Task, разворачиваются (вложенный await не нужен);
-        None (не выводимый тип) сохраняется как есть.
-        """
-        if ty is None or ty.name == "Task":
-            return ty
-        return TypeRef("Task", [ty])
+    def _unwrap_task(self, ty: Optional[TypeRef]) -> Optional[TypeRef]:
+        """Тип выражения, дающего Task(t) → t (для async-вызова, B52)."""
+        if ty is not None and ty.name == "Task" and ty.args:
+            return ty.args[0]
+        return ty
 
     @staticmethod
     def _builtin_arg_ok(pty, at: Optional[TypeRef]) -> bool:

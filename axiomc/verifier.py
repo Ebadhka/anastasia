@@ -42,7 +42,7 @@ from typing import List
 
 from .ast import (
     BinOp, UnaryOp, Name, Literal, Paren, Old, Call,
-    Let, Assign, Return, If, While, For, ExprStmt,
+    Let, Assign, Return, If, While, For, ExprStmt, Range,
     FieldAccess, FieldAssign, Index, VecLit, StructLit,
     Function, StructDecl, EnumDecl, MatchExpr, PatternName, PatternCall,
 )
@@ -1027,6 +1027,7 @@ class _BodyWalker:
         self.outcomes = []           # List[_Outcome] — пути исполнения
         self.max_paths = 64          # предел разветвления
         self.match_count = 0         # счётчик match-выражений (уникальные теги)
+        self.for_count = 0           # счётчик for-циклов (служебные имена)
 
     # --- обход statements -------------------------------------------------
 
@@ -1064,7 +1065,7 @@ class _BodyWalker:
             elif isinstance(st, If):
                 return self._exec_if(st, stmts[i + 1:])
             elif isinstance(st, For):
-                raise UnsupportedError("for не верифицируется")
+                self._walk_for(st)
             elif isinstance(st, FieldAssign):
                 self._assign_field(st)
             elif isinstance(st, ExprStmt):
@@ -1510,6 +1511,60 @@ class _BodyWalker:
         })
         # Выходной факт доступен последующему коду этого пути.
         self.ctx.facts.append(exit_form)
+
+    def _walk_for(self, st) -> None:
+        """`for i in a..b [invariant I]` → проверяемый while (B31).
+
+        Диапазон включительный, границы вычисляются один раз (снимки в
+        служебные имена), счётчик — локальная переменная с шагом 1.
+        Без явного инварианта берётся авто-инвариант `i >= a` (звук:
+        старт `i = a`, шаг +1 его сохраняет).
+        """
+        if not isinstance(st.iterable, Range):
+            raise UnsupportedError(
+                "for по не-диапазону не верифицируется")
+        lin = _Lin(self.post, self.params, self.ctx)
+        start = lin.lin(st.iterable.start)
+        end = lin.lin(st.iterable.end)
+        if start.is_const() and end.is_const() and start.const > end.const:
+            # Пустой постоянный диапазон: тело недостижимо. Границы уже
+            # вычислены — вызовы в них получили свои обязательства.
+            return
+        self.for_count += 1
+        tag = self.for_count
+        start_name = f"for${tag}$start"
+        end_name = f"for${tag}$end"
+        missing = object()
+        saved_val = self.post.get(st.var, missing)
+        saved_ty = self.types.get(st.var, missing)
+        self.post[start_name] = start
+        self.post[end_name] = end
+        self.post[st.var] = start
+        self.types[st.var] = st.var_ty
+        cond = BinOp("<=", Name(st.var), Name(end_name))
+        step = Assign(st.var, BinOp("+", Name(st.var), Literal(1)))
+        invariant = st.invariant
+        if invariant is None:
+            # Авто-инвариант: нижняя граница счётчика. Постоянный старт
+            # даёт конкретное `i >= C` (иначе снимок `$start` не связан с
+            # известными фактами на шаге — сохранность даст, пользы мало).
+            if start.is_const() and start.const.denominator == 1:
+                invariant = BinOp(">=", Name(st.var),
+                                  Literal(int(start.const)))
+            else:
+                invariant = BinOp(">=", Name(st.var), Name(start_name))
+        try:
+            self._walk_while(
+                While(cond, invariant, list(st.body) + [step]))
+        finally:
+            # Служебные имена и переменная цикла локальны для for.
+            for name in (start_name, end_name, st.var):
+                self.post.pop(name, None)
+                self.types.pop(name, None)
+            if saved_val is not missing:
+                self.post[st.var] = saved_val
+            if saved_ty is not missing:
+                self.types[st.var] = saved_ty
 
     def _walk_step_block(self, stmts, path, base_facts):
         """Развернуть один виток тела цикла в пути исполнения (B26).

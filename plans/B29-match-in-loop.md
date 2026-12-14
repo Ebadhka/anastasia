@@ -41,15 +41,15 @@ while i < n invariant i >= 0 {
 
 ## План реализации
 
-- [ ] B29.0: этот план.
-- [ ] B29.1: верификатор — `match` в `let`/assign/`ExprStmt` внутри витка
+- [x] B29.0: этот план.
+- [x] B29.1: верификатор — `match` в `let`/assign/`ExprStmt` внутри витка
       (`_walk_step_match_binding`/`_walk_step_match_stmt`), продолжение
       оставшихся statements на каждом пути; payload-имена не утекают за
       `match` (исправление B27).
-- [ ] B29.2: тесты — цикл с `let step = match c {…}` доказан; ветвь,
+- [x] B29.2: тесты — цикл с `let step = match c {…}` доказан; ветвь,
       ломающая инвариант, — честный `unknown`; внешняя переменная не
       затеняется payload-именем; прежние тесты циклов/match зелёные.
-- [ ] B29.3: docs — `05-verification.md`, README, отметка плана.
+- [x] B29.3: docs — `05-verification.md`, README, отметка плана.
 
 ## Критерии
 

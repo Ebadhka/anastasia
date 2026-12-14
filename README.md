@@ -176,6 +176,10 @@ OP/
         как `_Struct` с гипотезой инварианта типа; типы `Option`/`Result`
         берутся из типа субъекта; payload без инварианта — непрозрачный
         атом (`axiomc/verifier.py`)
+  - [x] `match` в теле цикла (B29): ветви match разворачивают путь витка,
+        оставшиеся statements идут на каждом пути, сохранность инварианта
+        проверяется по путям; payload-имена локальны для ветви
+        (`axiomc/verifier.py`)
 - [x] Фаза 3 — тулинг и examples
   - [x] Тесты: чекер, эффекты, VM-контракты, VM-vs-Rust (enum/Option/ranges/indexing/invariants)
   - [x] Golden-тесты кодогенерации (`tools/test_emit_snapshot.py`, снимки в `tools/golden/`)

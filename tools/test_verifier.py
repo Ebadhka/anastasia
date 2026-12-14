@@ -1154,6 +1154,55 @@ func use_ok(n: Int) -> Int
 }
 """
 
+MATCH_PAYLOAD = """
+module t_match_payload
+
+type Money invariant amount >= 0 {
+    amount: Int
+}
+
+type Debt {
+    amount: Int
+}
+
+enum Wallet { Empty Filled(Money) }
+
+func balance(w: Wallet) -> Int
+  effects: Pure
+  requires: true
+  ensures: result >= 0
+{
+    return match w {
+        Empty => 0
+        Filled(m) => m.amount
+    }
+}
+
+func opt_balance(o: Option<Money>) -> Int
+  effects: Pure
+  requires: true
+  ensures: result >= 0
+{
+    return match o {
+        Some(m) => m.amount
+        None => 0
+    }
+}
+
+enum Bag { Nothing Stuff(Debt) }
+
+func bad_balance(b: Bag) -> Int
+  effects: Pure
+  requires: true
+  ensures: result >= 0
+{
+    return match b {
+        Nothing => 0
+        Stuff(d) => d.amount
+    }
+}
+"""
+
 ENS_CALL = """
 module t_ens_call
 
@@ -1526,6 +1575,26 @@ def test_match_subject_requires_checked():
     print("verifier: match subject requires checked ok")
 
 
+def test_match_struct_payload_proven():
+    # B28: payload-запись связывается как _Struct, её инвариант типа —
+    # гипотеза ветви: Filled(m) => m.amount доказывает result >= 0.
+    mod = _module(MATCH_PAYLOAD)
+    fns = {d.name: d for d in mod.decls if isinstance(d, Function)}
+    for name in ("balance", "opt_balance"):
+        r = verify_function(mod, fns[name])
+        assert r.proven, (name, r)
+    print("verifier: match struct payload proven ok")
+
+
+def test_match_struct_payload_no_invariant_unknown():
+    # Без инварианта типа факта о знаке payload нет — честный unknown.
+    mod = _module(MATCH_PAYLOAD)
+    fns = {d.name: d for d in mod.decls if isinstance(d, Function)}
+    r = verify_function(mod, fns["bad_balance"])
+    assert not r.proven and "ensures" in r.obligation, r
+    print("verifier: match struct payload no invariant unknown ok")
+
+
 def test_call_in_ensures_checked():
     # Вызов в ensures регистрирует обязательство requires; оно должно
     # проверяться (иначе контракт callee использован незвучно).
@@ -1721,6 +1790,8 @@ def main():
     test_match_nested_pattern_unknown()
     test_match_in_loop_unknown()
     test_match_subject_requires_checked()
+    test_match_struct_payload_proven()
+    test_match_struct_payload_no_invariant_unknown()
     test_call_in_ensures_checked()
     test_demo_module()
     test_recursive_unknown()

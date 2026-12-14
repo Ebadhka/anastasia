@@ -553,6 +553,14 @@ class _CallContext:
         self.contracts = contracts
         self.structs = structs or {}
         self.enums = enums or {}
+        # Реестр вариантов (B30): имя -> список типов полей. Нужен, чтобы
+        # конструктор варианта был чистым значением, а не «нет контракта».
+        self.variants = {}
+        for decl in self.enums.values():
+            for v in decl.variants:
+                self.variants.setdefault(v.name, list(v.fields))
+        for name, arity in (("None", 0), ("Some", 1), ("Ok", 1), ("Err", 1)):
+            self.variants.setdefault(name, [None] * arity)
         self.facts: List[Formula] = []        # накопленные гипотезы
         self.obligations = []                 # (снимок фактов, цель, метка)
         self.fresh = 0
@@ -838,6 +846,17 @@ class _Lin:
             raise UnsupportedError("вызов не по имени функции")
         name = call.callee.name
         contract = ctx.contracts.get(name)
+        if contract is None and name in ctx.variants:
+            # B30: конструктор варианта — чистое значение. Аргументы
+            # вычисляются (их вызовы дают свои обязательства), результат —
+            # непрозрачный атом значения перечисления.
+            fields = ctx.variants[name]
+            if len(call.args) != len(fields):
+                raise UnsupportedError(
+                    f"конструктор {name}: несовпадение арности")
+            for a in call.args:
+                self.value(a)
+            return ctx.fresh_value(None, name)
         if contract is None:
             raise UnsupportedError(
                 f"нет контракта вызываемой функции {name!r}")

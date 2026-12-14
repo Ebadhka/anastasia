@@ -1343,7 +1343,8 @@ class _BodyWalker:
         results = []
         for val, env, facts in self._eval_expr_paths(
                 st.value, base_env, base_facts):
-            self.post = dict(env)
+            # Окружение — исходное: payload-имена ветви локальны.
+            self.post = dict(base_env)
             self.ctx.facts = list(facts)
             self.post[st.name] = val
             self.types[st.name] = st.ty
@@ -1359,7 +1360,8 @@ class _BodyWalker:
         results = []
         for _val, env, facts in self._eval_expr_paths(
                 st.expr, base_env, base_facts):
-            results.extend(self._exec(rest, dict(env), list(facts)))
+            # Payload-привязки ветви не выходят за пределы match.
+            results.extend(self._exec(rest, dict(base_env), list(facts)))
             if len(results) > self.max_paths:
                 raise UnsupportedError("слишком много ветвей исполнения")
         return results
@@ -1504,7 +1506,21 @@ class _BodyWalker:
         индуктивные допущения своей ветви.
         """
         paths = [path]
-        for st in stmts:
+        for idx, st in enumerate(stmts):
+            rest = stmts[idx + 1:]
+            if (isinstance(st, (Let, Assign))
+                    and isinstance(st.value, MatchExpr)):
+                results = []
+                for p in paths:
+                    results.extend(self._walk_step_match_binding(
+                        st, rest, p, base_facts))
+                return results
+            if isinstance(st, ExprStmt) and isinstance(st.expr, MatchExpr):
+                results = []
+                for p in paths:
+                    results.extend(self._walk_step_match_stmt(
+                        st, rest, p, base_facts))
+                return results
             new_paths = []
             for p in paths:
                 new_paths.extend(
@@ -1513,6 +1529,56 @@ class _BodyWalker:
             if len(paths) > self.max_paths:
                 raise UnsupportedError("слишком много ветвей исполнения")
         return paths
+
+    def _step_match_paths(self, expr, path, base_facts):
+        """Пути одного match внутри витка: (значение, env, факты-пути).
+
+        `path["facts"]` — только добавочные факты пути; абсолютные гипотезы
+        для `_eval_expr_paths` — base + conds + facts. Возвращаем дельту
+        фактов, чтобы вызывающий продолжил виток в тех же обозначениях.
+        """
+        base = base_facts + path["conds"] + path["facts"]
+        results = []
+        for val, env, facts in self._eval_expr_paths(
+                expr, dict(path["env"]), base):
+            extra = list(path["facts"]) + list(facts[len(base):])
+            results.append((val, dict(env), extra))
+        return results
+
+    def _walk_step_match_binding(self, st, rest, path, base_facts):
+        results = []
+        for val, _arm_env, extra in self._step_match_paths(
+                st.value, path, base_facts):
+            # Окружение — исходное: payload-имена ветви локальны.
+            np = {
+                "env": dict(path["env"]),
+                "conds": list(path["conds"]),
+                "assigned": set(path["assigned"]),
+                "declared": dict(path["declared"]),
+                "facts": extra,
+            }
+            if isinstance(st, Let):
+                if st.name not in np["declared"]:
+                    np["declared"][st.name] = np["env"].get(st.name)
+            else:
+                np["assigned"].add(st.name)
+            np["env"][st.name] = val
+            results.extend(self._walk_step_block(rest, np, base_facts))
+        return results
+
+    def _walk_step_match_stmt(self, st, rest, path, base_facts):
+        results = []
+        for _val, _arm_env, extra in self._step_match_paths(
+                st.expr, path, base_facts):
+            np = {
+                "env": dict(path["env"]),
+                "conds": list(path["conds"]),
+                "assigned": set(path["assigned"]),
+                "declared": dict(path["declared"]),
+                "facts": extra,
+            }
+            results.extend(self._walk_step_block(rest, np, base_facts))
+        return results
 
     def _walk_step_stmt(self, st, path, base_facts):
         env = path["env"]

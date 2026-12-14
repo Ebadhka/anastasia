@@ -634,7 +634,9 @@ class Typer:
                                f"или приведите значение",
                 ))
             self._bound.append((stmt.name, stmt.span))
-            env[stmt.name] = stmt.ty
+            # Сохраняем выведенный тип, а не аннотацию: для `let x = f(42)`
+            # без аннотации stmt.ty равен None, и generic-вывод теряется.
+            env[stmt.name] = val_t if stmt.ty is None else stmt.ty
             # `let` — неизменяемая привязка, `var` — изменяемая (docs/02 §10).
             self._mut[stmt.name] = stmt.mutable
         elif isinstance(stmt, Assign):
@@ -1113,11 +1115,12 @@ class Typer:
                     continue
                 # Контейнер с generic-аргументом (Vec<T>, Option<T>)
                 if param.ty.name in ("Vec", "Option", "Result") and param.ty.args:
-                    for i, p_arg in enumerate(param.ty.args):
-                        if p_arg.name in generic_names and i < len(at.args):
-                            tp = p_arg.name
-                            if tp not in generic_map:
-                                generic_map[tp] = at.args[i]
+                    if at and at.args:
+                        for i, p_arg in enumerate(param.ty.args):
+                            if p_arg.name in generic_names and i < len(at.args):
+                                tp = p_arg.name
+                                if tp not in generic_map:
+                                    generic_map[tp] = at.args[i]
                     continue
                 # Непрямой тип — сравниваем напрямую
                 if not type_eq(at, param.ty):

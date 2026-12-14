@@ -180,6 +180,9 @@ OP/
         оставшиеся statements идут на каждом пути, сохранность инварианта
         проверяется по путям; payload-имена локальны для ветви
         (`axiomc/verifier.py`)
+  - [x] Конструкторы вариантов (B30): `Ok(k)`/`Some(x)`/`Good(v)` — чистые
+        значения; арность и `requires` аргументов проверяются, результат
+        непрозрачен (`axiomc/verifier.py`)
 - [x] Фаза 3 — тулинг и examples
   - [x] Тесты: чекер, эффекты, VM-контракты, VM-vs-Rust (enum/Option/ranges/indexing/invariants)
   - [x] Golden-тесты кодогенерации (`tools/test_emit_snapshot.py`, снимки в `tools/golden/`)

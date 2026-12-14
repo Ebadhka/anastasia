@@ -139,9 +139,96 @@ class Diagnostic:
     col: int
     message: str
     warning: bool = False
+    # Структурированный контекст ошибки (B49): пары «ключ: значение».
+    # Формат одной строки не меняется — контекст доступен отдельным
+    # полем и в JSON-диагностиках (см. diagnostics.py).
+    detail: tuple = ()
 
     def format(self) -> str:
         return f"{self.line}:{self.col}: {self.message}"
+
+
+@dataclass
+class TypeError_:
+    """Структурированная ошибка тайп-чекера для ИИ-потребителей (B49).
+
+    Формат сообщений: **что найдено → почему → как исправить** —
+    тот же принцип, что у `VerificationError` в верификаторе.
+    """
+
+    line: int
+    col: int
+    error_type: str   # "type_mismatch", "arity", "unknown_type", "not_callable"
+    message: str      # «что найдено» — первая строка
+    expected: str = None    # «почему» — ожидаемый тип/арность
+    got: str = None         # фактический тип/арность
+    context: dict = None    # доп. контекст (имя функции/привязки)
+    suggestion: str = None  # «как исправить»
+
+    def detail(self) -> tuple:
+        """Контекст как пары «ключ: значение» для Diagnostic.detail."""
+        pairs = []
+        if self.expected:
+            pairs.append(("ожидалось", self.expected))
+        if self.got:
+            pairs.append(("получено", self.got))
+        if self.context:
+            pairs.extend(self.context.items())
+        if self.suggestion:
+            pairs.append(("решение", self.suggestion))
+        return tuple(pairs)
+
+    def format(self) -> str:
+        """Форматировать ошибку: что → почему → как исправить."""
+        lines = [f"{self.line}:{self.col}: {self.message}"]
+        for key, value in self.detail():
+            lines.append(f"  {key}: {value}")
+        return "\n".join(lines)
+
+    @classmethod
+    def type_mismatch(cls, line, col, expected, got,
+                      context=None, suggestion=None):
+        """Несовпадение типов.
+
+        `message` — как раньше: «привязка 'x': Str не присваивается к Int».
+        Контекст (ожидаемый/полученный тип, функция, подсказка) доступен
+        отдельными полями — для ИИ-потребителей (B49).
+        """
+        ctx = context or {}
+        name = ctx.get("привязка") or ctx.get("присваивание") \
+               or ctx.get("поле")
+        if name is not None:
+            message = f"привязка '{name}': {got} не присваивается к {expected}"
+        else:
+            message = f"{got} не соответствует {expected}"
+        return cls(
+            line=line, col=col, error_type="type_mismatch",
+            message=message,
+            expected=expected, got=got, context=context,
+            suggestion=suggestion,
+        )
+
+    @classmethod
+    def arity_mismatch(cls, line, col, expected, got, context=None):
+        fn = (context or {}).get("функция")
+        message = f"функция '{fn}': неверное число аргументов" if fn \
+            else "неверное число аргументов"
+        return cls(
+            line=line, col=col, error_type="arity",
+            message=message,
+            expected=str(expected), got=str(got), context=context,
+            suggestion=f"передайте {expected} аргумент(ов)",
+        )
+
+    @classmethod
+    def unknown_type(cls, line, col, name, context=None):
+        return cls(
+            line=line, col=col, error_type="unknown_type",
+            message=f"неизвестный тип '{name}'",
+            context=context,
+            suggestion=f"объявите тип '{name}' или используйте один из: "
+                       f"{', '.join(sorted(BASE_TYPE_NAMES))}",
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -157,6 +244,9 @@ class Typer:
 
     def __init__(self) -> None:
         self.diagnostics: List[Diagnostic] = []
+        # Структурированные ошибки (B49): для ИИ-потребителей с
+        # контекстом «что → почему → как исправить».
+        self.structured: List[TypeError_] = []
         # Имя функции → её объявление (для проверки вызовов).
         self.functions: dict = {}
         # Имена объявленных привязок текущей функции и использованных имён
@@ -440,9 +530,13 @@ class Typer:
         if isinstance(stmt, Let):
             val_t = self._check_expr(stmt.value, env)
             if not type_eq(val_t, stmt.ty):
-                self._error(stmt.span,
-                            f"привязка '{stmt.name}': "
-                            f"{fmt_type(val_t)} не присваивается к {stmt.ty}")
+                self._error_typed(stmt.span, TypeError_.type_mismatch(
+                    *self._pos(stmt.span),
+                    fmt_type(stmt.ty), fmt_type(val_t),
+                    context={"привязка": stmt.name},
+                    suggestion=f"используйте тип {fmt_type(stmt.ty)} "
+                               f"или приведите значение",
+                ))
             self._bound.append((stmt.name, stmt.span))
             env[stmt.name] = stmt.ty
             # `let` — неизменяемая привязка, `var` — изменяемая (docs/02 §10).
@@ -458,10 +552,12 @@ class Typer:
                     f"присваивание неизменяемой привязке '{stmt.name}' "
                     f"(изменяемая привязка объявляется через var)")
             elif not type_eq(val_t, env[stmt.name]):
-                self._error(stmt.span,
-                            f"присваивание '{stmt.name}': "
-                            f"{fmt_type(val_t)} не присваивается к "
-                            f"{fmt_type(env[stmt.name])}")
+                self._error_typed(stmt.span, TypeError_.type_mismatch(
+                    *self._pos(stmt.span),
+                    fmt_type(env[stmt.name]), fmt_type(val_t),
+                    context={"присваивание": stmt.name},
+                    suggestion=f"используйте тип {fmt_type(env[stmt.name])}",
+                ))
         elif isinstance(stmt, FieldAssign):
             # `obj.field = value`: тип поля известен из объявления типа;
             # изменять поля можно только у изменяемой привязки (`var` или
@@ -469,11 +565,12 @@ class Typer:
             val_t = self._check_expr(stmt.value, env)
             target_t = self._check_expr(stmt.target, env)
             if not type_eq(val_t, target_t):
-                self._error(
-                    stmt.span,
-                    f"присваивание поля '{stmt.target.field}': "
-                    f"{fmt_type(val_t)} не присваивается к "
-                    f"{fmt_type(target_t)}")
+                self._error_typed(stmt.span, TypeError_.type_mismatch(
+                    *self._pos(stmt.span),
+                    fmt_type(target_t), fmt_type(val_t),
+                    context={"поле": stmt.target.field},
+                    suggestion=f"используйте тип {fmt_type(target_t)}",
+                ))
             root = stmt.target.obj
             if not isinstance(root, Name):
                 self._error(stmt.span,
@@ -488,11 +585,14 @@ class Typer:
             if stmt.value is not None:
                 val_t = self._check_expr(stmt.value, env)
                 if not type_eq(val_t, self.current_return_ty):
-                    self._error(
-                        stmt.span,
-                        f"return: {fmt_type(val_t)} не присваивается к "
-                        f"{fmt_type(self.current_return_ty)}",
-                    )
+                    self._error_typed(
+                        stmt.span, TypeError_.type_mismatch(
+                            *self._pos(stmt.span),
+                            fmt_type(self.current_return_ty), fmt_type(val_t),
+                            context={"return": "тип возврата"},
+                            suggestion=f"используйте тип "
+                                       f"{fmt_type(self.current_return_ty)}",
+                        ))
             elif self.current_return_ty is not None \
                     and self.current_return_ty.name != "Unit":
                 self._error(
@@ -800,17 +900,19 @@ class Typer:
         if isinstance(callee, Name) and callee.name in BUILTIN_SIGNATURES:
             param_tys, ret_ty = BUILTIN_SIGNATURES[callee.name]
             if len(expr.args) != len(param_tys):
-                self._error(expr.span,
-                            f"функция '{callee.name}': аргументов "
-                            f"{len(param_tys)}, получено {len(expr.args)}")
+                self._error_typed(expr.span, TypeError_.arity_mismatch(
+                    *self._pos(expr.span), len(param_tys), len(expr.args),
+                    context={"функция": callee.name},
+                ))
             else:
                 for arg, pty in zip(expr.args, param_tys):
                     at = self._check_expr(arg, env)
                     if not self._builtin_arg_ok(pty, at):
-                        self._error(arg.span,
-                                    f"аргумент функции '{callee.name}': "
-                                    f"{fmt_type(at)} не соответствует "
-                                    f"{fmt_type(pty)}")
+                        self._error_typed(arg.span, TypeError_.type_mismatch(
+                            *self._pos(arg.span),
+                            fmt_type(pty), fmt_type(at),
+                            context={"функция": callee.name},
+                        ))
             return ret_ty
         # Встроенные конструкторы Option/Result: типизируются по аргументу.
         if isinstance(callee, Name) and callee.name in ("Some", "Ok", "Err"):
@@ -870,16 +972,22 @@ class Typer:
                                             f"{fmt_type(at)} не соответствует "
                                             f"{fmt_type(param_ty)}")
                     return var_ty.ret
-                self._error(callee.span,
-                            f"вызов неизвестной функции '{callee.name}'")
+                self._error_typed(callee.span, TypeError_(
+                    self._pos(callee.span)[0], self._pos(callee.span)[1],
+                    "unknown_function",
+                    f"вызов неизвестной функции '{callee.name}'",
+                    suggestion=f"объявите функцию '{callee.name}' "
+                               f"или проверьте опечатку в имени",
+                ))
                 for a in expr.args:
                     self._check_expr(a, env)
                 return
             fn = self.functions[callee.name]
             if len(expr.args) != len(fn.params):
-                self._error(expr.span,
-                            f"функция '{fn.name}': аргументов "
-                            f"{len(fn.params)}, получено {len(expr.args)}")
+                self._error_typed(expr.span, TypeError_.arity_mismatch(
+                    *self._pos(expr.span), len(fn.params), len(expr.args),
+                    context={"функция": fn.name},
+                ))
                 for a in expr.args:
                     self._check_expr(a, env)
                 return
@@ -1019,9 +1127,26 @@ class Typer:
         if t is not None and t.name != "Int":
             self._error(span, f"{what}: ожидался Int, получен {fmt_type(t)}")
 
+    def _pos(self, span):
+        """(line, col) из span; пустой span → (0, 0)."""
+        return (span[0] if span else 0, span[1] if span else 0)
+
     def _error(self, span, message: str) -> None:
-        line, col = span if span else (0, 0)
+        line, col = self._pos(span)
         self.diagnostics.append(Diagnostic(line, col, message))
+
+    def _error_typed(self, span, error: TypeError_) -> None:
+        """Структурированная ошибка (B49): Diagnostic с однострочным
+        сообщением и контекстом отдельным полем detail."""
+        self.diagnostics.append(Diagnostic(
+            error.line, error.col, error.message, detail=error.detail()))
+        self.structured.append(error)
+
+    def _error_typed_msg(self, span, message: str, error: TypeError_) -> None:
+        """Структурированная ошибка с кастомным message."""
+        self.diagnostics.append(Diagnostic(
+            error.line, error.col, message, detail=error.detail()))
+        self.structured.append(error)
 
     def _warn(self, span, message: str) -> None:
         line, col = span if span else (0, 0)

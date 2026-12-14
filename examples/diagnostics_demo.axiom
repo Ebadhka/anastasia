@@ -1,0 +1,18 @@
+module diagnostics_demo
+
+func add(a: Int, b: Int) -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return a + b
+}
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    let x: Str = "hello";
+    return x
+}

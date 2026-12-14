@@ -26,15 +26,27 @@ class Diag:
     severity: str   # "error" | "warning"
     source: str     # "parse" | "module" | "type" | "verify"
     message: str
+    # Структурированный контекст (B49): пары «ключ: значение».
+    detail: tuple = ()
 
 
 def from_typer(diags, file: str) -> List[Diag]:
-    """Диагностики тайп-чекера (`typer.Diagnostic`)."""
-    return [
-        Diag(file, d.line, d.col,
-             "warning" if d.warning else "error", "type", d.message)
-        for d in diags
-    ]
+    """Диагностики тайп-чекера (`typer.Diagnostic`).
+
+    Для ошибок с контекстом (B49: ожидаемый/полученный тип, функция,
+    подсказка) к сообщению добавляется контекст отдельной строкой.
+    """
+    out = []
+    for d in diags:
+        message = d.message
+        detail = getattr(d, "detail", ()) or ()
+        if detail:
+            parts = [f"{key}: {value}" for key, value in detail]
+            message = f"{message} ({'; '.join(parts)})"
+        out.append(Diag(file, d.line, d.col,
+                        "warning" if d.warning else "error", "type",
+                        message, detail))
+    return out
 
 
 def from_module_error(error, file: str) -> List[Diag]:

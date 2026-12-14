@@ -62,7 +62,8 @@ def test_from_verifier_and_json():
     parsed = json.loads(to_json(d))
     assert parsed == [{"file": "f.axiom", "line": 9, "col": 1,
                        "severity": "warning", "source": "verify",
-                       "message": "fact: сохранность не доказана"}], parsed
+                       "message": "fact: сохранность не доказана",
+                       "detail": []}], parsed
     print("diagnostics: from_verifier/to_json ok")
 
 

@@ -37,7 +37,7 @@ API:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from itertools import count
+from itertools import count, permutations
 from typing import List
 
 from .ast import (
@@ -304,6 +304,7 @@ def _module_contracts(module) -> dict:
             "ensures": list(decl.ensures),
             "reassigned": _assigned_param_names(decl) | mut_params,
             "mutates": set(mut[name]),
+            "measure": getattr(decl, "measure", None),
         }
     return contracts
 
@@ -400,15 +401,59 @@ def _recursion_partners(module, name) -> set:
     return {other for other in forward if name in reach(other)} | {name}
 
 
+def _measure_renaming_equiv(m1, params1, m2, params2):
+    """Совпадают ли меры двух функций с точностью до переименования параметров?
+
+    Мера — выражение над параметрами соответствующей функции; совпадение
+    означает, что существует биекция между множествами имён параметров,
+    делающая выражения структурно равными после переименования. Число
+    параметров мало — перебираем все биекции (перестановки).
+    """
+    if m1 is None or m2 is None:
+        return m1 is m2
+    names1 = [p.name for p in params1]
+    names2 = [p.name for p in params2]
+    if len(names1) != len(names2):
+        return False
+    for perm in permutations(names2):
+        mapping = dict(zip(names1, perm))
+        if _exprs_renaming_equiv(m1, m2, mapping):
+            return True
+    return False
+
+
+def _exprs_renaming_equiv(e1, e2, mapping):
+    """Структурное равенство выражений меры при переименовании параметров."""
+    kind1 = type(e1).__name__
+    kind2 = type(e2).__name__
+    if kind1 != kind2:
+        return False
+    if kind1 == "Paren":
+        return _exprs_renaming_equiv(e1.inner, e2.inner, mapping)
+    if kind1 == "Name":
+        return mapping.get(e1.name, e1.name) == e2.name
+    if kind1 == "Literal":
+        return type(e1.value) is type(e2.value) and e1.value == e2.value
+    if kind1 == "BinOp":
+        return (e1.op == e2.op
+                and _exprs_renaming_equiv(e1.left, e2.left, mapping)
+                and _exprs_renaming_equiv(e1.right, e2.right, mapping))
+    if kind1 == "UnaryOp":
+        return (e1.op == e2.op
+                and _exprs_renaming_equiv(e1.operand, e2.operand, mapping))
+    return False
+
+
 def _induction_reason(module, fn):
-    """Почему индукционная рамка (B21/B22) не применима к `fn`; None — применима.
+    """Почему индукционная рамка (B21/B22/B23) не применима к `fn`; None — применима.
 
     Рамка требует:
     - fn попадает в цикл графа вызовов (иначе рекурсия не задействована);
     - аннотацию `measure` (убывающая мера);
     - для взаимной рекурсии (SCC из более чем одного узла) — общую меру:
-      у всех функций группы `measure` должна быть структурно совпадающей
-      (порядок задаёт единая мера; несовпадение не обосновано).
+      у всех функций группы `measure` должна быть совпадающей с точностью
+      до переименования параметров (порядок задаёт единая мера; несовпадение
+      не обосновано).
     """
     name = getattr(fn, "name", None)
     if name not in _cyclic_functions(module):
@@ -424,15 +469,18 @@ def _induction_reason(module, fn):
     for other in sorted(partners):
         if other == name:
             continue
-        other_measure = getattr(decls.get(other), "measure", None)
+        other_decl = decls.get(other)
+        other_measure = getattr(other_decl, "measure", None)
         if other_measure is None:
             return (f"взаимная рекурсия ({name!r} ↔ {other!r}): требуется "
                     f"индукция, у функции {other!r} measure не задана "
                     "(общая measure у всех функций группы)")
-        if other_measure != fn.measure:
+        if not _measure_renaming_equiv(fn.measure, fn.params,
+                                       other_measure, other_decl.params):
             return (f"взаимная рекурсия ({name!r} ↔ {other!r}): measure "
-                    "функций группы не совпадают — нужна общая measure "
-                    "(одно и то же выражение)")
+                    "функций группы не совпадают даже с точностью до "
+                    "переименования параметров — нужна общая measure "
+                    "(одно и то же выражение с точностью до имён параметров)")
     return None
 
 
@@ -767,12 +815,20 @@ class _Lin:
                      and name in ctx.inductive_group
                      and ctx.inductive_measure is not None)
         if inductive:
+            # B23: убывание сравнивает собственную меру вызываемой функции
+            # (на аргументах вызова) с мерой кадра (на параметрах кадра);
+            # для группы с общей мерой (с точностью до переименования
+            # параметров) это одно и то же количество.
+            callee_measure = contract.get("measure")
+            if callee_measure is None:
+                raise UnsupportedError(
+                    f"рамка индукции: у вызываемой функции {name!r} нет меры")
             callee_lin = _Lin(pre_env, pre_env, ctx)
             frame_lin = _Lin(ctx.inductive_params, ctx.inductive_params, ctx)
             goal = cmp_formula(
                 "<",
-                callee_lin.lin(ctx.inductive_measure),   # m(a) — при аргументах вызова
-                frame_lin.lin(ctx.inductive_measure),    # m(p) — при параметрах кадра
+                callee_lin.lin(callee_measure),          # m_callee(a) — при аргументах вызова
+                frame_lin.lin(ctx.inductive_measure),    # m_кадра(p) — при параметрах кадра
             )
             ctx.obligations.append(
                 (list(ctx.facts), goal, f"вызов {name}(): убывание меры"))

@@ -30,6 +30,7 @@ KEYWORDS = {
     "requires": "requires",
     "ensures": "ensures",
     "measure": "measure",
+    "cost": "cost",
     "true": "true",
     "false": "false",
     "fn": "fn",

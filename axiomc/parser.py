@@ -163,8 +163,9 @@ class Parser:
         requires = []
         ensures = []
         measure = None
+        cost = None
         self.skip_newlines()
-        while self.at_kw("effects", "requires", "ensures", "measure"):
+        while self.at_kw("effects", "requires", "ensures", "measure", "cost"):
             kw = self.peek().text
             self.next()
             self.expect_punct(":")
@@ -182,6 +183,9 @@ class Parser:
                 while self.at("PUNCT", ","):
                     self.next()
                     measure.append(self.parse_expr())
+            elif kw == "cost":
+                # B46: аннотация сложности: `cost: time = O(n log n), space = O(n)`
+                cost = self.parse_cost_annotation()
             else:
                 preds = self.parse_predicate_block()
                 if kw == "requires":
@@ -198,6 +202,7 @@ class Parser:
             requires=requires,
             ensures=ensures,
             measure=measure,
+            cost=cost,
             body=body,
         )
         fn.span = (func_tok.line, func_tok.col)
@@ -218,11 +223,56 @@ class Parser:
             # если следующее — начало секции/блока/конец, выходим
             t = self.peek()
             if t.kind == "EOF" or t.kind == "KW" and t.text in (
-                "effects", "requires", "ensures", "measure"
+                "effects", "requires", "ensures", "measure", "cost"
             ) or (t.kind == "PUNCT" and t.text == "{"):
                 break
             preds.append(self.parse_expr())
         return preds
+
+    def parse_cost_annotation(self):
+        """B46: ``time = O(n log n), space = O(n)``."""
+        from .ast import CostAnnotation
+        time_str = None
+        space_str = None
+        # Читаем до конца секции (до новой строки или `{`)
+        while True:
+            t = self.peek()
+            if t.kind == "EOF" or t.kind == "KW" and t.text in (
+                "effects", "requires", "ensures", "measure", "cost"
+            ) or (t.kind == "PUNCT" and t.text == "{"):
+                break
+            if t.kind == "NAME" and t.text in ("time", "space"):
+                key = t.text
+                self.next()
+                self.expect_punct("=")
+                # Считываем значение до запятой или конца секции
+                # Собираем токены, включая скобки
+                parts = []
+                while True:
+                    t = self.peek()
+                    if t.kind == "EOF":
+                        break
+                    if t.kind == "PUNCT" and t.text in (",", "{"):
+                        break
+                    if t.kind == "NAME" and t.text in ("time", "space"):
+                        break
+                    tok = self.next()
+                    parts.append(tok.text)
+                # Убираем пробелы вокруг скобок для красоты
+                val = "".join(parts)
+                val = val.replace(" ( ", " (").replace(" ) ", ") ")
+                val = val.replace("( ", "(").replace(" )", ")")
+                if key == "time":
+                    time_str = val
+                else:
+                    space_str = val
+            elif self.at("PUNCT", ","):
+                self.next()
+            else:
+                # Неизвестный токен — пропускаем
+                self.next()
+        return CostAnnotation(time=time_str, space=space_str)
+
 
     # ------------------------------------------------------------- enum/struct
     def _parse_enum(self):

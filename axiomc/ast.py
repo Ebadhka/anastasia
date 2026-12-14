@@ -357,6 +357,18 @@ class Param:
 
 
 @dataclass
+class CostAnnotation:
+    """Аннотация сложности (B46): ``cost: time = O(n log n), space = O(n)``.
+
+    Парсится, хранится, но не верифицируется — это документация и
+    контракт для ИИ-генератора и ревьюера.
+    """
+    time: str = None  # Big-O строка, например "O(n log n)"
+    space: str = None  # Big-O строка, например "O(n)"
+    span: tuple = ()
+
+
+@dataclass
 class Function:
     name: str
     params: List[Param] = field(default_factory=list)
@@ -367,6 +379,8 @@ class Function:
     # Убывающая мера рекурсии (B21/B24): кортеж компонент, порядок —
     # лексикографический. Одна компонента — прежняя скалярная мера.
     measure: Optional[List[Expr]] = None
+    # Аннотация сложности (B46).
+    cost: Optional[CostAnnotation] = None
     body: List[object] = field(default_factory=list)
     span: tuple = ()                     # (line, col) — для диагностики
 

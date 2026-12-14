@@ -197,6 +197,11 @@ OP/
   - [x] Редакторская интеграция: `--json` у `check`/`verify` (единый формат
         диагностик с позициями, `axiomc/diagnostics.py`) и LSP-сервер
         `python -m axiomc.cli lsp` (`axiomc/lsp.py`, `publishDiagnostics`)
+- [x] Фаза 4 — Трейты и аннотации
+  - [x] Парсинг трейтов и имплементаций
+  - [x] Проверка соответствия `impl Trait for Type`
+  - [x] Предикаты трейтов как функции в верификаторе и VM
+  - [x] Аннотации стоимости `cost: time = O(...), space = O(...)`
 
 ---
 

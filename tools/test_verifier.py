@@ -1203,6 +1203,91 @@ func bad_balance(b: Bag) -> Int
 }
 """
 
+MATCH_LOOP_STEP = """
+module t_match_loop_step
+
+enum Speed { Fast Slow }
+
+func run(n: Int, s: Speed) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: result >= 0
+{
+    var i: Int = 0
+    while i < n invariant i >= 0 {
+        let d: Int = match s {
+            Fast => 2
+            Slow => 1
+        }
+        i = i + d
+    }
+    return i
+}
+
+func bad_run(n: Int, s: Speed) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: result >= 0
+{
+    var i: Int = 0
+    while i < n invariant i >= 0 {
+        let d: Int = match s {
+            Fast => -1
+            Slow => 1
+        }
+        i = i + d
+    }
+    return i
+}
+"""
+
+MATCH_LOOP_CALLS = """
+module t_match_loop_calls
+
+enum Speed { Fast Slow }
+
+func tick(x: Int) -> Int
+  effects: Pure
+  requires: x >= 0
+  ensures: result >= 0
+{
+    return x
+}
+
+func loop_calls(n: Int, s: Speed) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: result >= 0
+{
+    var i: Int = 0
+    while i < n invariant i >= 0 {
+        match s {
+            Fast => tick(i)
+            Slow => tick(i + 0)
+        }
+        i = i + 1
+    }
+    return i
+}
+"""
+
+MATCH_SHADOW = """
+module t_match_shadow
+
+func shadow(o: Option<Int>) -> Int
+  effects: Pure
+  requires: true
+  ensures: result >= 0
+{
+    var x: Int = 1
+    match o {
+        Some(x) => x
+        None => 0
+    }
+    return x
+}
+"""
+
 ENS_CALL = """
 module t_ens_call
 
@@ -1554,12 +1639,13 @@ def test_match_nested_pattern_unknown():
     print("verifier: match nested pattern unknown ok")
 
 
-def test_match_in_loop_unknown():
-    # match в теле цикла пока вне фрагмента — честный unknown.
+def test_match_in_loop_proven():
+    # B29: match в теле цикла разворачивается по ветвям витка —
+    # сохранность инварианта проверяется на каждом пути.
     mod, fn = _fn(MATCH_IN_LOOP, "f")
     r = verify_function(mod, fn)
-    assert not r.proven and "match" in r.obligation, r
-    print("verifier: match in loop unknown ok")
+    assert r.proven, r
+    print("verifier: match in loop proven ok")
 
 
 def test_match_subject_requires_checked():
@@ -1593,6 +1679,35 @@ def test_match_struct_payload_no_invariant_unknown():
     r = verify_function(mod, fns["bad_balance"])
     assert not r.proven and "ensures" in r.obligation, r
     print("verifier: match struct payload no invariant unknown ok")
+
+
+def test_match_loop_step_proven():
+    # B29: match-значение let в теле цикла — путь на ветвь витка.
+    mod = _module(MATCH_LOOP_STEP)
+    fns = {d.name: d for d in mod.decls if isinstance(d, Function)}
+    r = verify_function(mod, fns["run"])
+    assert r.proven, r
+    bad = verify_function(mod, fns["bad_run"])
+    assert not bad.proven and "сохранность" in bad.obligation, bad
+    print("verifier: match loop step proven ok")
+
+
+def test_match_loop_calls_proven():
+    # match-statement в витке: requires вызываемого доказывается из
+    # инварианта и пути ветви.
+    mod = _module(MATCH_LOOP_CALLS)
+    fns = {d.name: d for d in mod.decls if isinstance(d, Function)}
+    r = verify_function(mod, fns["loop_calls"])
+    assert r.proven, r
+    print("verifier: match loop calls proven ok")
+
+
+def test_match_payload_binding_scoped():
+    # Payload-имя Some(x) не затеняет внешнюю x после match-statement.
+    mod, fn = _fn(MATCH_SHADOW, "shadow")
+    r = verify_function(mod, fn)
+    assert r.proven, r
+    print("verifier: match payload binding scoped ok")
 
 
 def test_call_in_ensures_checked():
@@ -1788,10 +1903,13 @@ def main():
     test_match_option_result_proven()
     test_match_nonexhaustive_unknown()
     test_match_nested_pattern_unknown()
-    test_match_in_loop_unknown()
+    test_match_in_loop_proven()
     test_match_subject_requires_checked()
     test_match_struct_payload_proven()
     test_match_struct_payload_no_invariant_unknown()
+    test_match_loop_step_proven()
+    test_match_loop_calls_proven()
+    test_match_payload_binding_scoped()
     test_call_in_ensures_checked()
     test_demo_module()
     test_recursive_unknown()

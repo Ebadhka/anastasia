@@ -1,0 +1,13 @@
+module test
+
+trait Eq {
+  predicate equals(self, other) { true }
+}
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return 42
+}

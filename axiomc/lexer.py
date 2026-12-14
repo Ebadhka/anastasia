@@ -38,6 +38,10 @@ KEYWORDS = {
     "or": "or",
     "not": "not",
     "Unit": "Unit",
+    "trait": "trait",
+    "impl": "impl",
+    "for": "for",
+    "predicate": "predicate",
 }
 
 # Односимвольные и составные операторы (длиннее — раньше).

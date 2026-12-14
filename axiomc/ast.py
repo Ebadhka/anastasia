@@ -117,6 +117,34 @@ class StructDecl:
 
 
 @dataclass
+class TraitDecl:
+    """Объявление трейта (интерфейса) на верхнем уровне.
+
+    Трейт — это именованный набор требований к типу:
+    - предикаты (`predicate name(self, other)`)
+    - инварианты (`invariant <expr>`)
+    """
+
+    name: str
+    # Предикаты: [(имя, [аргументы], тело)]
+    predicates: List[tuple] = field(default_factory=list)
+    # Инвариант: необязательное выражение
+    invariant: Optional[Expr] = None
+    span: tuple = ()
+
+
+@dataclass
+class TraitImpl:
+    """Реализация трейта для типа: `impl Trait for Type { ... }`."""
+
+    trait_name: str
+    type_name: str
+    # Реализованные предикаты: [(имя, тело)]
+    impls: List[tuple] = field(default_factory=list)
+    span: tuple = ()
+
+
+@dataclass
 class StructLit(Expr):
     """Литерал доменного типа: `Name { field: value, ... }`."""
 

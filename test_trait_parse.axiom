@@ -1,0 +1,19 @@
+module test
+
+trait Eq {
+  predicate equals(self, other)
+}
+
+type Money impls Eq {
+  predicate equals(self, other) {
+    self.amount == other.amount
+  }
+}
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return 42
+}

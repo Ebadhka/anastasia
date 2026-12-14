@@ -115,6 +115,10 @@ class Parser:
                 decls.append(self._mark(self._parse_enum(), start))
             elif self.at_kw("struct", "type"):
                 decls.append(self._mark(self._parse_struct(), start))
+            elif self.at_kw("trait"):
+                decls.append(self._mark(self._parse_trait(), start))
+            elif self.at_kw("impl"):
+                decls.append(self._mark(self._parse_impl(), start))
             elif self.at_kw("let", "var"):
                 decls.append(self._mark(self.parse_let_stmt(), start))
             else:
@@ -297,6 +301,113 @@ class Parser:
         self.expect_punct("}")
         return StructDecl(name=name.text, fields=fields, invariant=invariant,
                           span=(name_tok.line, name_tok.col))
+
+    # ------------------------------------------------------------------ trait
+    def _parse_trait(self):
+        """`trait Name [invariant <expr>] { predicate name(...) ... }`."""
+        from .ast import TraitDecl
+        name_tok = self.peek()
+        self.expect_kw("trait")
+        name = self.next()
+        if name.kind != "NAME":
+            raise ParseError("ожидалось имя трейта", name.line, name.col)
+        invariant = None
+        if self.at_kw("invariant"):
+            self.next()
+            invariant = self.parse_expr()
+        self.skip_newlines()
+        self.expect_punct("{")
+        predicates: List[tuple] = []
+        self.skip_newlines()
+        while not self.at("PUNCT", "}"):
+            if self.at("EOF"):
+                raise self.err("неожиданный конец файла в trait")
+            if self.at_kw("predicate"):
+                self.next()
+                pname = self.next()
+                if pname.kind != "NAME":
+                    raise ParseError("ожидалось имя предиката",
+                                     pname.line, pname.col)
+                self.expect_punct("(")
+                params: List[str] = []
+                if not self.at("PUNCT", ")"):
+                    while True:
+                        p = self.next()
+                        if p.kind != "NAME":
+                            raise ParseError("ожидалось имя параметра",
+                                             p.line, p.col)
+                        params.append(p.text)
+                        if self.at("PUNCT", ","):
+                            self.next()
+                            continue
+                        break
+                    self.expect_punct(")")
+                self.expect_punct("{")
+                body = self.parse_expr()
+                self.expect_punct("}")
+                predicates.append((pname.text, params, body))
+            else:
+                raise self.err(
+                    f"ожидался 'predicate', получено {self.peek().text!r}")
+            self.skip_newlines()
+        self.expect_punct("}")
+        return TraitDecl(name=name.text, predicates=predicates,
+                         invariant=invariant,
+                         span=(name_tok.line, name_tok.col))
+
+    # ------------------------------------------------------------------ impl
+    def _parse_impl(self):
+        """`impl Trait for Type { predicate name(...) { ... } }`."""
+        from .ast import TraitImpl
+        name_tok = self.peek()
+        self.expect_kw("impl")
+        trait_name = self.next()
+        if trait_name.kind not in ("NAME", "KW"):
+            raise ParseError("ожидалось имя трейта", trait_name.line,
+                             trait_name.col)
+        self.expect_kw("for")
+        type_name = self.next()
+        if type_name.kind not in ("NAME", "KW"):
+            raise ParseError("ожидалось имя типа", type_name.line,
+                             type_name.col)
+        self.expect_punct("{")
+        impls: List[tuple] = []
+        self.skip_newlines()
+        while not self.at("PUNCT", "}"):
+            if self.at("EOF"):
+                raise self.err("неожиданный конец файла в impl")
+            if self.at_kw("predicate"):
+                self.next()
+                pname = self.next()
+                if pname.kind != "NAME":
+                    raise ParseError("ожидалось имя предиката",
+                                     pname.line, pname.col)
+                self.expect_punct("(")
+                params: List[str] = []
+                if not self.at("PUNCT", ")"):
+                    while True:
+                        p = self.next()
+                        if p.kind != "NAME":
+                            raise ParseError("ожидалось имя параметра",
+                                             p.line, p.col)
+                        params.append(p.text)
+                        if self.at("PUNCT", ","):
+                            self.next()
+                            continue
+                        break
+                    self.expect_punct(")")
+                self.expect_punct("{")
+                body = self.parse_expr()
+                self.expect_punct("}")
+                impls.append((pname.text, params, body))
+            else:
+                raise self.err(
+                    f"ожидался 'predicate', получено {self.peek().text!r}")
+            self.skip_newlines()
+        self.expect_punct("}")
+        return TraitImpl(trait_name=trait_name.text,
+                         type_name=type_name.text, impls=impls,
+                         span=(name_tok.line, name_tok.col))
 
     # ------------------------------------------------------------------- type
     def parse_type(self):

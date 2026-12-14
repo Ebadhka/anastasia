@@ -183,6 +183,10 @@ OP/
   - [x] Конструкторы вариантов (B30): `Ok(k)`/`Some(x)`/`Good(v)` — чистые
         значения; арность и `requires` аргументов проверяются, результат
         непрозрачен (`axiomc/verifier.py`)
+  - [x] `for` по диапазону (B31): необязательный `invariant`; десугаринг в
+        `while` (счётчик, снимки границ, шаг), авто-инвариант `i >= a`,
+        пустой постоянный диапазон; `for` по Vec — честный `unknown`
+        (`axiomc/verifier.py`)
 - [x] Фаза 3 — тулинг и examples
   - [x] Тесты: чекер, эффекты, VM-контракты, VM-vs-Rust (enum/Option/ranges/indexing/invariants)
   - [x] Golden-тесты кодогенерации (`tools/test_emit_snapshot.py`, снимки в `tools/golden/`)

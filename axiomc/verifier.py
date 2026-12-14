@@ -341,9 +341,11 @@ def _cyclic_functions(module) -> set:
     """Функции, которые могут вызвать сами себя (прямо или косвенно).
 
     Контракт такой функции нельзя предполагать при проверке её собственного
-    тела — это циклично и незвучно. Линейный фрагмент оставляет их с честным
-    `unknown`; индукция по рекурсии требует вторые-порядковых квантификаторов,
-    которых у текущего prover'а (Фурье–Моцкин над ℚ) нет.
+    тела — это циклично и незвучно. Без аннотации `measure` они остаются с
+    честным `unknown`; с `measure` — индукционная рамка (B21/B22): вызовы
+    функций группы законны при строго убывающей мере, а полная индукция
+    требует вторые-порядковых квантификаторов, которых у FM-prover'а нет, —
+    поэтому допустимо только разворачивание одного шага убывания.
     """
     graph = _function_calls(module)
     cyclic = set()
@@ -363,12 +365,50 @@ def _cyclic_functions(module) -> set:
     return cyclic
 
 
-def _induction_reason(module, fn):
-    """Почему индукционная рамка (B21) не применима к `fn`; None — применима.
+def _module_functions(module) -> dict:
+    """name -> Function по всем объявлениям модуля."""
+    funcs = {}
+    if module is not None:
+        for decl in module.decls:
+            if isinstance(decl, Function):
+                funcs[decl.name] = decl
+    return funcs
 
-    Рамка работает только для само-рекурсии: SCC-узел fn должен быть ровно
-    {fn.name} (иначе f→g→f — взаимная рекурсия, нужна совместно убывающая
-    мера — B22), и `measure` обязана быть аннотирована.
+
+def _recursion_partners(module, name) -> set:
+    """SCC, содержащая `name`: имена функций, взаимно достижимых с ней.
+
+    Для само-рекурсивной f множество равно `{f}`; для взаимной рекурсии
+    f↔g — `{f, g}`.
+    """
+    graph = _function_calls(module)
+    if name not in graph:
+        return set()
+
+    def reach(start):
+        seen = set()
+        stack = list(graph.get(start, ()))
+        while stack:
+            target = stack.pop()
+            if target in seen:
+                continue
+            seen.add(target)
+            stack.extend(graph.get(target, ()))
+        return seen
+
+    forward = reach(name)
+    return {other for other in forward if name in reach(other)} | {name}
+
+
+def _induction_reason(module, fn):
+    """Почему индукционная рамка (B21/B22) не применима к `fn`; None — применима.
+
+    Рамка требует:
+    - fn попадает в цикл графа вызовов (иначе рекурсия не задействована);
+    - аннотацию `measure` (убывающая мера);
+    - для взаимной рекурсии (SCC из более чем одного узла) — общую меру:
+      у всех функций группы `measure` должна быть структурно совпадающей
+      (порядок задаёт единая мера; несовпадение не обосновано).
     """
     name = getattr(fn, "name", None)
     if name not in _cyclic_functions(module):
@@ -376,19 +416,23 @@ def _induction_reason(module, fn):
     if getattr(fn, "measure", None) is None:
         return (f"рекурсивная функция {name!r}: требуется индукция "
                 "(цикл в графе вызовов; measure не задана)")
-    graph = _function_calls(module)
-    stack = [callee for callee in graph.get(name, ()) if callee != name]
-    seen = set()
-    while stack:
-        current = stack.pop()
-        if current == name:
-            return (f"рекурсивная функция {name!r}: взаимная рекурсия "
-                    "(цикл в графе вызовов через другие функции; "
-                    "нужна совместно убывающая мера)")
-        if current in seen:
+    partners = _recursion_partners(module, name)
+    if len(partners) <= 1:
+        return None  # само-рекурсия: рамки по узлу {fn} достаточно (B21)
+    # Взаимная рекурсия (B22): мера обязана быть общей по всей группе.
+    decls = _module_functions(module)
+    for other in sorted(partners):
+        if other == name:
             continue
-        seen.add(current)
-        stack.extend(graph.get(current, ()))
+        other_measure = getattr(decls.get(other), "measure", None)
+        if other_measure is None:
+            return (f"взаимная рекурсия ({name!r} ↔ {other!r}): требуется "
+                    f"индукция, у функции {other!r} measure не задана "
+                    "(общая measure у всех функций группы)")
+        if other_measure != fn.measure:
+            return (f"взаимная рекурсия ({name!r} ↔ {other!r}): measure "
+                    "функций группы не совпадают — нужна общая measure "
+                    "(одно и то же выражение)")
     return None
 
 
@@ -421,9 +465,10 @@ class _CallContext:
         self.tainted = set()                  # ref записей, изменённых вызовом
         self.div_cache = {}                   # ключ (числитель, k) -> (q, axiom)
         self.mod_cache = {}                   # ключ -> аксиома диапазона остатка
-        # Индукция (B21): имя функции с measure и её пред-состояние параметров.
+        # Индукция (B21/B22): имена функций индуктивной группы (SCC графа вызовов
+        # с общей measure), мера и пред-состояние параметров.
         # Заполняется только для индуктивно проверяемой функции; иначе None.
-        self.inductive_fn: str = None
+        self.inductive_group: set = None
         self.inductive_measure = None
         self.inductive_params = {}
 
@@ -715,9 +760,11 @@ class _Lin:
         if name in ctx.expanding:
             raise UnsupportedError(
                 f"рекурсивный контракт вызова {name!r}")
-        # B21: само-вызов функции с measure законен, если мера строго убывает
-        # в точке этого вызова — рамка индукции по мере (см. plans/B21).
-        inductive = (name == ctx.inductive_fn
+        # B21/B22: вызов функции индуктивной группы с measure законен, если мера
+        # строго убывает в точке этого вызова — рамка индукции по мере
+        # (см. plans/B21, plans/B22).
+        inductive = (ctx.inductive_group is not None
+                     and name in ctx.inductive_group
                      and ctx.inductive_measure is not None)
         if inductive:
             callee_lin = _Lin(pre_env, pre_env, ctx)
@@ -1067,18 +1114,20 @@ def obligation_of(fn, module=None) -> dict:
     Бросает `UnsupportedError`, если что-то вне разрешимого фрагмента.
     Рекурсивная функция (цикл в графе вызовов) без аннотации `measure` —
     тоже вне фрагмента: предполагать её контракт при проверке тела циклично
-    и незвучно. С `measure` — индукционная рамка (B21): само-вызовы f
-    законны при строго убывающей мере, неотрицательность меры — отдельная
-    FM-цель.
+    и незвучно. С `measure` — индукционная рамка (B21/B22): вызовы функций
+    группы (само-рекурсивные и взаимные) законны при строго убывающей мере,
+    неотрицательность меры — отдельная FM-цель.
     """
     name = getattr(fn, "name", None)
     measure = getattr(fn, "measure", None)
     reason = _induction_reason(module, fn)
     if reason is not None:
         raise UnsupportedError(reason)
-    # Рамка индукции — только для само-рекурсивных функций с measure;
-    # measure у не-рекурсивных функций игнорируется (аннотация убывания).
+    # Рамка индукции — только для функций цикла с measure (само-рекурсия или
+    # SCC-группа с общей мерой); measure у не-рекурсивных функций игнорируется
+    # (аннотация убывания).
     inductive = name in _cyclic_functions(module) and measure is not None
+    group = _recursion_partners(module, name) if inductive else None
     contracts = _module_contracts(module)
     structs = _module_structs(module)
     params = _bind_params(fn, structs)
@@ -1103,9 +1152,11 @@ def obligation_of(fn, module=None) -> dict:
     ctx = _CallContext(contracts, structs)
     ctx.facts = list(hyps)
     if inductive:
-        # Рамка индукции (B21): measure-аннотация и цель
+        # Рамка индукции (B21/B22): measure-аннотация и цель
         # неотрицательности — отдельная FM-цель среди обязательств.
-        ctx.inductive_fn = name
+        # Рамка действует для всей группы: вызовы внутри SCC законны
+        # при убывающей общей мере.
+        ctx.inductive_group = group
         ctx.inductive_measure = measure
         ctx.inductive_params = params
         parser = _Lin(params, params, ctx)

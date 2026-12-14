@@ -250,7 +250,8 @@ class Typer:
                 if impl.trait_name not in self.traits:
                     self._error(impl.span,
                                 f"трейт '{impl.trait_name}' не определён")
-                if impl.type_name not in self.types:
+                if impl.type_name not in self.types and \
+                        impl.type_name not in BASE_TYPE_NAMES:
                     self._error(impl.span,
                                 f"тип '{impl.type_name}' не определён")
         # Проход 1.6: инварианты объявленных типов. Выражение инварианта

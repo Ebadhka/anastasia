@@ -142,10 +142,68 @@ func main() -> Int
     print("✓ test_generic_wrong_type ( Int OK)")
 
 
+
+
+def test_generic_let_annotation():
+    """Вывод типа дженерика через let-аннотацию."""
+    src = """
+module test
+
+func identity<T>(x: T) -> T
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return x
+}
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    let n: Int = identity(42);
+    return n
+}
+"""
+    ok, output = compile_axiom(src)
+    assert ok, f"let n: Int = identity(42) должен компилироваться: {output}"
+    print("✓ test_generic_let_annotation")
+
+
+def test_generic_let_wrong_type():
+    """Неверный тип при let-аннотации дженерика — ошибка."""
+    src = """
+module test
+
+func identity<T>(x: T) -> T
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return x
+}
+
+func main() -> Bool
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    let b: Bool = identity(42);
+    return b
+}
+"""
+    ok, output = compile_axiom(src)
+    assert not ok, f"let b: Bool = identity(42) должен давать ошибку: {output}"
+    print("✓ test_generic_let_wrong_type")
+
+
 if __name__ == "__main__":
     test_generic_function()
     test_generic_call()
     test_multiple_generics()
     test_generic_return_type()
     test_generic_wrong_type()
+    test_generic_let_annotation()
+    test_generic_let_wrong_type()
     print("\n✅ Все тесты дженериков прошли!")

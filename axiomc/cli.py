@@ -10,8 +10,17 @@
 from __future__ import annotations
 
 import argparse
+import io
 import sys
 from pathlib import Path
+
+# На Windows stdout/stderr по умолчанию cp1251, а диагностики содержат
+# UTF-8 символы (✓, кириллица) — принудительно переключаем на UTF-8,
+# иначе print() падает с UnicodeEncodeError.
+if hasattr(sys.stdout, "buffer"):
+    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+if hasattr(sys.stderr, "buffer"):
+    sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8")
 
 from .loader import ModuleError, load
 from .typer import check_module

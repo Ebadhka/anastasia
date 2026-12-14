@@ -1115,7 +1115,7 @@ class Typer:
                         generic_map[param.ty.name] = at
             # B51: возвращаем конкретизированный тип результата.
             ret_ty = fn.return_ty
-            if ret_ty and fn.type_params and generic_map:
+            if ret_ty and fn.type_params:
                 ret_ty = self._resolve_type(ret_ty, generic_map)
             # B52: результат вызова async-функции — Task(t); t для await.
             if fn.is_async and fn.return_ty is not None:
@@ -1129,6 +1129,7 @@ class Typer:
                 self._error(expr.span,
                             f"функция '{fn.name}' имеет эффект(ы) {names}, "
                             f"но окружающая функция их не объявляет")
+            return ret_ty
         else:
             # Вызов не-имени: может быть лямбдой в callee
             callee_ty = self._check_expr(callee, env)

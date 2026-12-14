@@ -419,12 +419,6 @@ class VM:
             if old_values is not None:
                 self._old_stack.pop()
 
-    def _call_function(self, fn: Function, args: List[Any]) -> Any:
-        """Вызов функции с проверкой async-контекста."""
-        # В текущей модели VM async-функции вызываются как обычные
-        # (await - pass-through). Проверка контекста выполняется в тайпчекере.
-        return self.call_function(fn, args)
-
     def _snapshot_old(self, ensures: List[Any], env: Env) -> Dict[int, Any]:
         """Захватить значения всех old(<expr>) из ensures при входе.
 

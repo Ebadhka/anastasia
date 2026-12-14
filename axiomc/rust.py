@@ -215,6 +215,9 @@ class RustEmitter:
         self.out: list[str] = []
         self.indent = 0
         self.in_ensures = False  # во время ensures result связан с __result
+        # Флаг generic-функции (B48): T не имеет границы Clone, поэтому
+        # .clone() для T-выражений не вставляем (rustc E0599).
+        self._in_generic = False
         # Исходное имя -> переименованное имя функции. Используется, когда
         # генерируется обёртка fn main(), а в модуле уже есть функция с таким
         # именем (её переименовываем, чтобы избежать конфликта определений).
@@ -392,6 +395,10 @@ class RustEmitter:
         self._old_map = {}
         self._ensures = fn.ensures
         self._fn_name = fn.name
+        # Дженерики (B48): в generic-функциях T не имеет границы Clone,
+        # поэтому генерируем объявление <T, ...> и не вставляем .clone()
+        # для T-выражений (иначе rustc E0599).
+        self._in_generic = bool(getattr(fn, 'type_params', None) or [])
         # Присваиваемым параметрам нужен `mut`: в Axiom параметры мутабельны
         # (на этом держится examples/lexer.axiom), в Rust — нет по умолчанию.
         params = ", ".join(
@@ -401,9 +408,16 @@ class RustEmitter:
         ret = self.rust_type(fn.return_ty)
         self._ret_rust = ret
         self._main = False
-        # Поддержка async-функций (B52): добавляем async перед fn
+        # Дженерики (B48): тип-параметры функции -> <T, U> в сигнатуре.
+        # В Rust дженерик-функции требуют явных <...> у объявления; без
+        # них T остаётся неизвестным и rustc ругается E0425.
+        type_params = getattr(fn, 'type_params', None) or []
+        generics = ""
+        if type_params:
+            generics = "<" + ", ".join(gp.name for gp in type_params) + ">"
+        # Асинхронные функции (B52): асинхронная функция -> async fn
         async_prefix = "async " if getattr(fn, 'is_async', False) else ""
-        self.line(f"{async_prefix}fn {name}({params}) -> {ret} {{")
+        self.line(f"{async_prefix}fn {name}{generics}({params}) -> {ret} {{")
         self.indent += 1
         # предусловия -> assert!
         for req in fn.requires:
@@ -462,7 +476,11 @@ class RustEmitter:
             return
         src = self.expr(stmt.value)
         if self._ensures or self._main:
-            if not self._is_copy_type(getattr(stmt.value, "ty", None)):
+            # В generic-функциях T не имеет границы Clone: .clone() не
+            # вставляем (rustc E0599). Axiom-семантика не требует
+            # мутаций, поэтому пропуск clone допустим.
+            if not self._in_generic and not self._is_copy_type(
+                    getattr(stmt.value, "ty", None)):
                 src = f"({src}).clone()"
             self.line(f"let __result: {self._ret_rust} = {src};")
             if self._ensures:
@@ -536,7 +554,10 @@ class RustEmitter:
             self._old_map[id(node)] = var
             src = self.expr(node.inner)
             ty = getattr(node, "ty", None)
-            if ty is not None and ty.name in (
+            # В generic-функциях T не имеет границы Clone: .clone() не
+            # вставляем (rustc E0599). Axiom-семантика не требует
+            # мутаций, поэтому пропуск clone допустим.
+            if not self._in_generic and ty is not None and ty.name in (
                     "Str", "Vec", "Option", "Result"):
                 src = f"({src}).clone()"
             self.line(f"let {var} = {src};")

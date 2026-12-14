@@ -76,6 +76,28 @@ func main() -> Int
 # конце» нет, ensures обязан проверяться на каждом пути выхода (B12).
 # VM проверяет постусловие при выходе из функции; Rust-код должен
 # паниковать при нарушении и совпадать с VM на корректных программах.
+
+# Generic-функции: дженерик-типы должны транслироваться в <T, ...> в Rust
+# и корректно компилироваться/выполняться.
+GENERIC_SRC = """module generic
+
+func identity<T>(x: T) -> T
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return x
+}
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return identity(42)
+}
+"""
+
 EARLY_RETURNS_SRC = """module early
 
 func sign(n: Int) -> Str
@@ -256,6 +278,7 @@ def main() -> int:
     check("concat", load_source(CONCAT_SRC))
     check("old-mut", load_source(OLD_MUT_SRC))
     check("early-returns", load_source(EARLY_RETURNS_SRC))
+    check("generic", load_source(GENERIC_SRC))
     check_runtime_error("overflow", load_source(OVERFLOW_SRC),
                         "переполнение Int",
                         "VM и Rust одинаково отвергли переполнение")

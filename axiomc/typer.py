@@ -636,6 +636,10 @@ class Typer:
             self._bound.append((stmt.name, stmt.span))
             # Сохраняем выведенный тип, а не аннотацию: для `let x = f(42)`
             # без аннотации stmt.ty равен None, и generic-вывод теряется.
+            # Если аннотации нет — заполняем stmt.ty выведенным типом,
+            # чтобы Rust-эмиттер (и другие потребители AST) видели тип.
+            if stmt.ty is None and val_t is not None:
+                stmt.ty = val_t
             env[stmt.name] = val_t if stmt.ty is None else stmt.ty
             # `let` — неизменяемая привязка, `var` — изменяемая (docs/02 §10).
             self._mut[stmt.name] = stmt.mutable

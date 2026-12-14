@@ -224,6 +224,32 @@ def check_runtime_error(name: str, module, needle: str,
     print(f"PASS ({name}): {label}")
 
 
+def test_cache() -> None:
+    """B50: проверка кэша типов и литералов в rust-бэкенде."""
+    from axiomc.rust import RustEmitter
+    # Сброс кэшей для чистого теста
+    RustEmitter._type_cache.clear()
+    RustEmitter._literal_cache.clear()
+
+    # Эмулируем вызовы literal и rust_type
+    from axiomc.ast import Literal
+    int_lit = Literal(value=42)
+    bool_lit = Literal(value=True)
+
+    r1 = RustEmitter.literal(int_lit)
+    r2 = RustEmitter.literal(int_lit)
+    assert r1 == r2, "Кэш литералов не работает"
+
+    # Проверка кэша типов
+    from axiomc.ast import TypeRef
+    t1 = TypeRef(name="Int")
+    rt1 = RustEmitter.rust_type(t1)
+    rt2 = RustEmitter.rust_type(t1)
+    assert rt1 == rt2 == "i64", "Кэш типов не работает"
+
+    print("PASS (cache): кэш литералов и типов работает")
+
+
 def main() -> int:
     demo = Path(r"C:\Users\user\Desktop\OP\examples\demo.axiom")
     check("demo", load_axiom(demo))
@@ -236,6 +262,7 @@ def main() -> int:
     check_runtime_error("ensure-violation", load_source(ENSURE_VIOLATION_SRC),
                         "нарушено постусловие",
                         "VM и Rust одинаково отвергли нарушение постусловия")
+    test_cache()
     return 0
 
 

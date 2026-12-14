@@ -162,35 +162,53 @@ I64_MAX = 2 ** 63 - 1
 
 
 def rust_type(t) -> str:
-    """Axiom TypeRef -> строка Rust-типа."""
+    """Axiom TypeRef -> строка Rust-типа.
+
+    B50: мемоизация для часто используемых типов (Int, Bool, Str, Vec<Int> и т.д.).
+    """
+    # Кэш по (name, args) для быстрого повторного использования
+    key = (t.name, tuple(str(a) for a in t.args)) if t else (None, ())
+    cached = RustEmitter._type_cache.get(key)
+    if cached is not None:
+        return cached
+
     if t is None:
-        return "()"
-    name = t.name
-    basic = {
-        "Int": "i64",
-        "Bool": "bool",
-        "Decimal": "f64",
-        "Str": "String",
-        "Unit": "()",
-        "Char": "char",
-    }
-    if name in basic:
-        return basic[name]
-    args = [rust_type(a) for a in t.args]
-    if name == "Vec":
-        return f"Vec<{args[0]}>"
-    if name == "Option":
-        return f"Option<{args[0]}>"
-    if name == "Result":
-        return f"Result<{args[0]}, {args[1]}>"
-    # доменный тип — используем имя как есть (структура объявлена отдельно)
-    return name
+        result = "()"
+    else:
+        name = t.name
+        basic = {
+            "Int": "i64",
+            "Bool": "bool",
+            "Decimal": "f64",
+            "Str": "String",
+            "Unit": "()",
+            "Char": "char",
+        }
+        if name in basic:
+            result = basic[name]
+        else:
+            args = [rust_type(a) for a in t.args]
+            if name == "Vec":
+                result = f"Vec<{args[0]}>"
+            elif name == "Option":
+                result = f"Option<{args[0]}>"
+            elif name == "Result":
+                result = f"Result<{args[0]}, {args[1]}>"
+            else:
+                result = name
+
+    RustEmitter._type_cache[key] = result
+    return result
 
 
 # ---------------------------------------------------------------------------
 # Эмиттер
 # ---------------------------------------------------------------------------
 class RustEmitter:
+    # Кэш для мемоизации часто используемых типов и литералов (B50: оптимизация кодогенерации)
+    _type_cache: dict = {}
+    _literal_cache: dict = {}
+
     def __init__(self):
         self.out: list[str] = []
         self.indent = 0
@@ -744,15 +762,29 @@ class RustEmitter:
 
     @staticmethod
     def literal(node) -> str:
+        """Генерация Rust-литерала.
+
+        B50: кэш для часто используемых литералов (строки, булевы).
+        """
         value = node.value
+        # Кэш по значению для быстрого повторного использования
+        cache_key = (type(value).__name__, value) if isinstance(value, (str, bool, int, float)) else None
+        if cache_key and cache_key in RustEmitter._literal_cache:
+            return RustEmitter._literal_cache[cache_key]
+
         if isinstance(value, bool):
-            return "true" if value else "false"
-        if isinstance(value, float):
+            result = "true" if value else "false"
+        elif isinstance(value, float):
             # Rust-литералы float требуют точки; repr всегда её сохраняет
-            return repr(value)
-        if isinstance(value, str):
-            return f'"{RustEmitter.escape_string(value)}".to_string()'
-        return repr(value)
+            result = repr(value)
+        elif isinstance(value, str):
+            result = f'"{RustEmitter.escape_string(value)}".to_string()'
+        else:
+            result = repr(value)
+
+        if cache_key:
+            RustEmitter._literal_cache[cache_key] = result
+        return result
 
     # Экранирование для Rust-строковых литералов. Управляющие символы
     # (включая CR из Axiom-литералов "\r") не допускаются в строку как есть.

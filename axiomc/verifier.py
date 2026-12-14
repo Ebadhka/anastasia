@@ -1142,9 +1142,13 @@ class _BodyWalker:
         self.types = dict(types or {})  # имя -> TypeRef (для payload match, B28)
         self.invariants = []         # dict-и инвариантов циклов
         self.outcomes = []           # List[_Outcome] — пути исполнения
-        self.max_paths = 64          # предел разветвления
+        self.max_paths = 64          # предел разветвлений
         self.match_count = 0         # счётчик match-выражений (уникальные теги)
         self.for_count = 0           # счётчик for-циклов (служебные имена)
+
+    def _make_lin(self, env, pre=None):
+        """Создать _Lin с текущим контекстом и типами."""
+        return _Lin(env, pre or {}, self.ctx, self.types)
 
     # --- обход statements -------------------------------------------------
 

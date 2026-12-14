@@ -769,6 +769,34 @@ func odd(n: Int) -> Int
 }
 """
 
+MUTUAL_RENAMED = """
+module t_mutual_renamed
+
+func even(n: Int) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: result >= 0
+  measure: n
+{
+    if n == 0 {
+        return 0
+    }
+    return odd(n - 1)
+}
+
+func odd(k: Int) -> Int
+  effects: Pure
+  requires: k >= 0
+  ensures: result >= 0
+  measure: k
+{
+    if k == 0 {
+        return 0
+    }
+    return even(k - 1)
+}
+"""
+
 RECURSIVE_MUTUAL_GROUP = """
 module t_recursive_mutual_group
 
@@ -1176,6 +1204,17 @@ def test_mutual_measured_proven():
     print("verifier: mutual measured proven ok")
 
 
+def test_mutual_renamed_params_proven():
+    # Мера одна и та же с точностью до имени параметра (n против k):
+    # α-эквивалентность measure признаёт общую меру — оба узла доказуемы (B23).
+    mod = _module(MUTUAL_RENAMED)
+    fns = {d.name: d for d in mod.decls if isinstance(d, Function)}
+    for name in ("even", "odd"):
+        r = verify_function(mod, fns[name])
+        assert r.proven, (name, r)
+    print("verifier: mutual renamed params proven ok")
+
+
 def test_mutual_measure_mismatch_unknown():
     # Разные measure у функций одной группы не обоснованы — честный unknown.
     mod = _module(MUTUAL_MISMATCH)
@@ -1236,6 +1275,7 @@ def main():
     test_recursive_no_measure_unknown()
     test_recursive_bad_measure_unknown()
     test_mutual_measured_proven()
+    test_mutual_renamed_params_proven()
     test_mutual_measure_mismatch_unknown()
     test_mutual_group_missing_measure_unknown()
     print("ALL OK")

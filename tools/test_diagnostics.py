@@ -125,6 +125,12 @@ def test_type_mismatch_with_hint():
         1, 1, "Char", "Str", context={})
     assert err2.suggestion is not None
     assert "длин" in err2.suggestion.lower()
+    # Пример исправленного кода
+    err3 = TypeError_.type_mismatch(
+        1, 1, "Int", "Str", context={"привязка": "s"})
+    assert err3.example is not None
+    assert "int(" in err3.example
+    assert "s" in err3.example
     print("✓ test_type_mismatch_with_hint")
 
 

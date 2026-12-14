@@ -164,6 +164,7 @@ class TypeError_:
     got: str = None         # фактический тип/арность
     context: dict = None    # доп. контекст (имя функции/привязки)
     suggestion: str = None  # «как исправить»
+    example: str = None     # пример исправленного кода (B53)
 
     def detail(self) -> tuple:
         """Контекст как пары «ключ: значение» для Diagnostic.detail."""
@@ -176,6 +177,8 @@ class TypeError_:
             pairs.extend(self.context.items())
         if self.suggestion:
             pairs.append(("решение", self.suggestion))
+        if self.example:
+            pairs.append(("пример", self.example))
         return tuple(pairs)
 
     def format(self) -> str:
@@ -204,11 +207,13 @@ class TypeError_:
         # Автоматическая подсказка на основе типов
         if suggestion is None:
             suggestion = cls._auto_suggestion(expected, got, name)
+        example = cls._auto_example(expected, got, name)
         return cls(
             line=line, col=col, error_type="type_mismatch",
             message=message,
             expected=expected, got=got, context=context,
             suggestion=suggestion,
+            example=example,
         )
 
     @staticmethod
@@ -237,6 +242,22 @@ class TypeError_:
             return "Получен Option<T>. Разверните через match или используйте unwrap()"
         if expected == "Option" and got != "Option":
             return f"Оберните значение в Some(): Some({got})"
+        return None
+
+    @staticmethod
+    def _auto_example(expected: str, got: str, name: str = None) -> str:
+        """Пример исправленного кода на основе типов."""
+        n = name or "x"
+        if expected == "Int" and got == "Str":
+            return f"let {n}: Int = int({n});"
+        if expected == "Str" and got == "Int":
+            return f"let {n}: Str = str({n});"
+        if expected == "Int" and got == "Decimal":
+            return f"let {n}: Int = {n} as Int;"
+        if expected == "Decimal" and got == "Int":
+            return f"let {n}: Decimal = {n} as Decimal;"
+        if expected == "Str" and got == "Char":
+            return f"let {n}: Str = Str({n});"
         return None
 
     @classmethod

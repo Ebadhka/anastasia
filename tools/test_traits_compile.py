@@ -54,7 +54,38 @@ trait Eq {
     print("✓ test_trait_predicate_body")
 
 
+def test_trait_verify():
+    """Верификация с предикатами трейтов проходит."""
+    src = """
+module test
+
+trait Eq {
+  predicate equals(self, other) { self == other }
+}
+
+func test_eq(a: Int, b: Int) -> Bool
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return equals(a, b)
+}
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return 42
+}
+"""
+    ok, output = compile_axiom(src)
+    assert ok, f"Не компилируется: {output}"
+    print("✓ test_trait_verify (компиляция)")
+
+
 if __name__ == "__main__":
     test_trait_compilation()
     test_trait_predicate_body()
+    test_trait_verify()
     print("\n✅ Все тесты компиляции трейтов прошли!")

@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from typing import Dict, List, Optional
 
 from .ast import (
-    Module, Function, Let, Assign, Return, If, For, While,
+    Module, Function, Param, Let, Assign, Return, If, For, While,
     ExprStmt, BinOp, UnaryOp, Range, Literal, Name, Call, FieldAccess,
     MatchExpr, Paren, TypeRef, PatternName, PatternCall, Index, VecLit,
     EnumDecl, StructDecl, StructLit, Old, FieldAssign, Lambda,
@@ -221,6 +221,22 @@ class Typer:
                     self._error(decl.span,
                                 f"трейт '{decl.name}' уже определён")
                 self.traits[decl.name] = decl
+                # Предикаты трейта регистрируем как функции
+                for pred_name, pred_params, _pred_body in decl.predicates:
+                    if pred_name not in self.functions:
+                        # Создаём фиктивную функцию для проверки вызовов
+                        pred_fn = Function(
+                            name=pred_name,
+                            params=[Param(p, None) for p in pred_params],
+                            return_ty=TypeRef("Bool"),
+                            effects=None,
+                            requires=[],
+                            ensures=[],
+                            body=[],
+                            span=decl.span,
+                        )
+                        self.functions[pred_name] = pred_fn
+                        self.effects[pred_name] = frozenset()
             elif isinstance(decl, TraitImpl):
                 key = (decl.trait_name, decl.type_name)
                 if key in self.trait_impls:

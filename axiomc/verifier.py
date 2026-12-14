@@ -258,6 +258,9 @@ def _iter_calls_expr(expr):
         yield from _iter_calls_expr(expr.subject)
         for _, body in expr.arms:
             yield from _iter_calls_expr(body)
+    elif kind == "Lambda":
+        # Лямбда — непрозрачное значение; тело не обходим для контрактов.
+        return
 
 
 def _contains_div(expr) -> bool:
@@ -680,6 +683,12 @@ class _CallContext:
         return _Vec(length, ref=_next_ref())
 
 
+class _Opaque:
+    """Непрозрачное значение (lambda, замыкание)."""
+    def __init__(self, kind: str = "opaque"):
+        self.kind = kind
+
+
 # ---------------------------------------------------------------------------
 # Подстановка: AST-выражение -> линейная форма / запись / Formula
 # ---------------------------------------------------------------------------
@@ -992,7 +1001,9 @@ class _Lin:
     def _opaque_value(self, expr):
         """Непрозрачное значение (lambda, замыкание и т.п.)."""
         ctx = self.ctx
-        return ctx.fresh_value(None, "lambda")
+        # Для лямбд создаём специальный непрозрачный атом,
+        # который можно распознать при вызове.
+        return _Opaque("lambda")
 
     def _vec_push(self, obj, args):
         """`xs.push(v)`: новый вектор длины len(xs)+1, новый ref."""
@@ -1073,6 +1084,16 @@ class _Lin:
             raise UnsupportedError("вызов не по имени функции")
         name = call.callee.name
         contract = ctx.contracts.get(name)
+        # B31: вызов лямбды — непрозрачное значение.
+        # Лямбды связываются через let и хранятся в окружении как
+        # непрозрачные атомы; вызов не требует контракта.
+        if contract is None and name in self.env:
+            val = self.env[name]
+            # Лямбда — непрозрачный вызов.
+            if isinstance(val, _Opaque):
+                for a in call.args:
+                    self.value(a)
+                return ctx.fresh_value(None, name)
         if contract is None and name in ctx.variants:
             # B30: конструктор варианта — чистое значение. Аргументы
             # вычисляются (их вызовы дают свои обязательства), результат —
@@ -2016,6 +2037,8 @@ class _BodyWalker:
         val = _Lin(env, self.params, self.ctx, self.types).value(expr)
         if isinstance(val, _Struct):
             raise UnsupportedError("запись в цикле не верифицируется")
+        if isinstance(val, _Opaque):
+            raise UnsupportedError("лямбда в цикле не верифицируется")
         return val
 
     def _boolean(self, expr, env) -> Formula:

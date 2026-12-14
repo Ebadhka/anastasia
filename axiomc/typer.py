@@ -441,6 +441,10 @@ class Typer:
 
     # -- expressions ---------------------------------------------------------
 
+    def _mark_name_used(self, name: str) -> None:
+        """Пометить использование имени в окружении (для let/var)."""
+        self._used.add(name)
+
     def _check_expr(self, expr, env: Dict[str, TypeRef]) -> Optional[TypeRef]:
         """Проверить выражение; аннотировать тип узла (expr.ty) и вернуть его."""
         t = self._check_expr_type(expr, env)
@@ -731,6 +735,7 @@ class Typer:
             return TypeRef(enum_name)
         # Пользовательские функции
         if isinstance(callee, Name):
+            self._mark_name_used(callee.name)
             if callee.name not in self.functions:
                 # Проверка: может быть лямбдой в переменной?
                 var_ty = env.get(callee.name)

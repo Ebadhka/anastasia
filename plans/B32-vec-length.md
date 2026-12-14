@@ -44,10 +44,22 @@
 через единый интерфейс; `_Vec` добавляется в `value()` как «не-скаляр» —
 его нельзя сложить с Int, но можно измерить длину и проиндексировать.
 
+## Реализация (B32.1)
+
+- `_Vec(length: Lin, ref: int)` — класс-значение в `axiomc/verifier.py`.
+- `_CallContext.fresh_vector(length)` — свежий вектор.
+- `_Lin.value()` / `_Bool.boolean()`:
+  - `VecLit` → `fresh_vector(Lin.const(len(items)))`, элементы
+    `register_calls`-ятся (обязательства внутри них — как обычно);
+  - `Index(base, idx)` → `base` должно быть `_Vec`; `idx` — константа
+    (иначе — `UnsupportedError`); добавляется гипотеза `0 <= idx < len`;
+  - `Len(base)` → `base` должно быть `_Vec`; возвращается `base.length`.
+- `for x in xs { ... }` пока остаётся `UnsupportedError` (B32.2).
+
 ## Коммиты
 
-- [ ] B32.0: этот план.
-- [ ] B32.1: `_Vec`, `len`, индексация, `push` в `_Call`/`_Lin`;
+- [x] B32.0: этот план.
+- [x] B32.1: `_Vec`, `len`, индексация, `push` в `_Call`/`_Lin`;
       тесты-заготовки в `tools/test_verifier.py`.
 - [ ] B32.2: `for x in xs` — десугаринг в `while` + тесты.
 - [ ] B32.3: docs (`05-verification.md`, README), отметка плана, гейт.

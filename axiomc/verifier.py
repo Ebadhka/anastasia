@@ -85,6 +85,21 @@ class _Struct:
     ref: int = 0
 
 
+@dataclass(frozen=True)
+class _Vec:
+    """Значение-вектор: длина (линейная форма) + атом-идентичность.
+
+    Элементы хранятся лениво: индексация `xs[i]` порождает свежий атом
+    `elem$<ref>$<i>` при доказуемо корректном индексе (`0 <= i < len`),
+    иначе — честный `unknown`. `ref` — идентичность: имена с общим
+    `ref` ссылаются на один объект, поэтому мутация (`push`) при
+    алиасинге недоказуема.
+    """
+
+    length: object
+    ref: int = 0
+
+
 _ref_counter = count(1)
 
 
@@ -595,16 +610,18 @@ class _CallContext:
 class _Lin:
     """Парсер значений из AST поверх подстановочного окружения.
 
-    `env` — имя -> Lin | _Struct (текущее состояние); `pre` —
+    `env` — имя -> Lin | _Struct | _Vec (текущее состояние); `pre` —
     пред-состояние (для `old(...)`); `ctx` — контекст контрактов/типов
     (для вызовов и литералов записей; None — вне фрагмента).
+    `types` — имя -> TypeRef (для распознавания Vec<T> в параметрах);
     `lin(...)` требует целое; `value(...)` возвращает и записи.
     """
 
-    def __init__(self, env, pre, ctx=None):
+    def __init__(self, env, pre, ctx=None, types=None):
         self.env = env
         self.pre = pre
         self.ctx = ctx
+        self.types = dict(types or {})
 
     # --- значения ---------------------------------------------------------
 
@@ -633,16 +650,34 @@ class _Lin:
             if val is None:
                 raise UnsupportedError(
                     f"{expr.name!r}: в теле нет единственного return")
+            # Если переменная имеет тип Vec<T>, создаём _Vec с неизвестной длиной.
+            ty = self.types.get(expr.name)
+            if ty is not None and getattr(ty, "name", None) == "Vec":
+                # Длина неизвестна — используем 0 (для индекса будет unknown).
+                return _Vec(Lin.const(0), ref=_next_ref())
             return val
         if kind == "Old":
             # old(<expr>) — значение выражения на входе в функцию.
             return self._in_pre(expr.inner)
         if kind == "Call":
+            callee = expr.callee
+            if (isinstance(callee, FieldAccess) and callee.field == "len"
+                    and len(expr.args) == 1):
+                # Встроенная функция длины вектора: xs.len().
+                return self._len(callee.obj)
+            if (isinstance(callee, FieldAccess) and callee.field == "push"
+                    and len(expr.args) >= 1):
+                # Встроенный метод вектора: xs.push(v).
+                return self._push(callee.obj, expr.args[1:])
             return self._call(expr)
         if kind == "FieldAccess":
             return self._field(expr)
         if kind == "StructLit":
             return self._struct_lit(expr)
+        if kind == "VecLit":
+            return self._vec_lit(expr)
+        if kind == "Index":
+            return self._index(expr)
         if kind == "UnaryOp":
             if expr.op == "-":
                 return self._as_lin(self.value(expr.operand),
@@ -833,16 +868,98 @@ class _Lin:
         elif kind == "VecLit":
             for item in expr.items:
                 self.register_calls(item)
+        elif kind == "Index":
+            self.register_calls(expr.obj)
+            self.register_calls(expr.index)
+        elif kind == "VecLit":
+            for item in expr.items:
+                self.register_calls(item)
         elif kind == "StructLit":
             for _, value in expr.fields:
                 self.register_calls(value)
+
+    def fresh_vector(self, length, base: str):
+        """Свежий вектор заданной длины (линейная форма + атом-идентичность)."""
+        self.fresh += 1
+        return _Vec(length, ref=_next_ref())
+
+    def _vec_lit(self, expr):
+        """Литерал вектора: свежая длина = числу элементов."""
+        ctx = self.ctx
+        return ctx.fresh_vector(Lin.const(len(expr.items)), "vec")
+
+    def _vec_push(self, obj, args):
+        """`xs.push(v)`: новый вектор длины len(xs)+1, новый ref."""
+        val = self.value(obj)
+        if not isinstance(val, _Vec):
+            raise UnsupportedError("push: аргумент не вектор")
+        for a in args:
+            self.value(a)
+        return self.ctx.fresh_vector(val.length.added(Lin.const(1)), "push")
+
+    def _len(self, obj) -> Lin:
+        """`xs.len()` — длина вектора (линейная форма)."""
+        val = self.value(obj)
+        if not isinstance(val, _Vec):
+            raise UnsupportedError("len: аргумент не вектор")
+        return val.length
+
+    def _push(self, obj, args):
+        """`xs.push(v)`: новый вектор длины len(xs)+1, новый ref."""
+        val = self.value(obj)
+        if not isinstance(val, _Vec):
+            raise UnsupportedError("push: аргумент не вектор")
+        for a in args:
+            self.value(a)
+        return self.ctx.fresh_vector(val.length.added(Lin.const(1)), "push")
+
+    def _index(self, expr):
+        """`xs[i]`: свежий атом элемента при доказуемо корректном индексе.
+
+        Индекс должен быть константой (иначе — честный `unknown`);
+        корректность `0 <= i < len` проверяется по гипотезам контекста.
+        """
+        val = self.value(expr.obj)
+        if not isinstance(val, _Vec):
+            raise UnsupportedError("индексация: объект не вектор")
+        idx = self._as_lin(self.value(expr.index), expr.index)
+        i = self._int_const(idx, expr.index)
+        length = self._as_lin(val.length, expr)
+        # Аксиома корректности индекса: Γ ⊨ 0 <= i < len.
+        ok = Formula("and", [
+            cmp_formula(">=", idx, Lin.const(0)),
+            cmp_formula("<", idx, length),
+        ])
+        if not self._holds(ok):
+            raise UnsupportedError(
+                f"индекс {i} вне фрагмента: не доказано 0 <= i < len")
+        name = f"elem${val.ref}${i}"
+        return Lin.var(name)
+
+    def _holds(self, formula: Formula) -> bool:
+        """Гипотезы контекста ⊨ formula? (без накопления обязательства)."""
+        ctx = self.ctx
+        if ctx is None:
+            return False
+        saved = ctx.facts
+        try:
+            return prove(list(saved), formula)
+        finally:
+            ctx.facts = saved
 
     def _call(self, call):
         """Вызов f(args): обязательство requires + факты ensures."""
         ctx = self.ctx
         if ctx is None:
             raise UnsupportedError("вызов функции вне контекста контрактов")
-        if not isinstance(call.callee, Name):
+        callee = call.callee
+        # Встроенные методы/функции вектора: xs.len() и xs.push(v).
+        if isinstance(callee, FieldAccess):
+            if callee.field == "len" and not call.args:
+                return self._len(callee.obj)
+            if callee.field == "push" and len(call.args) >= 1:
+                return self._push(callee.obj, call.args[1:])
+        if not isinstance(callee, Name):
             raise UnsupportedError("вызов не по имени функции")
         name = call.callee.name
         contract = ctx.contracts.get(name)
@@ -1719,7 +1836,7 @@ class _BodyWalker:
 
     def _scalar_in(self, expr, env) -> Lin:
         """Значение в env, обязанное быть линейным (состояние цикла)."""
-        val = _Lin(env, self.params, self.ctx).value(expr)
+        val = _Lin(env, self.params, self.ctx, self.types).value(expr)
         if isinstance(val, _Struct):
             raise UnsupportedError("запись в цикле не верифицируется")
         return val

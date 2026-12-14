@@ -401,7 +401,9 @@ class RustEmitter:
         ret = self.rust_type(fn.return_ty)
         self._ret_rust = ret
         self._main = False
-        self.line(f"fn {name}({params}) -> {ret} {{")
+        # Поддержка async-функций (B52): добавляем async перед fn
+        async_prefix = "async " if getattr(fn, 'is_async', False) else ""
+        self.line(f"{async_prefix}fn {name}({params}) -> {ret} {{")
         self.indent += 1
         # предусловия -> assert!
         for req in fn.requires:

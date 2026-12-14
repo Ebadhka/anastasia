@@ -2053,6 +2053,92 @@ def test_mutual_group_missing_measure_unknown():
     print("verifier: mutual group missing measure unknown ok")
 
 
+# ---------------------------------------------------------------------------
+# B32: теория Vec — длина, индексация, push
+# ---------------------------------------------------------------------------
+
+VEC_LEN_OK = """
+module t_vec_len_ok
+
+func len_of(xs: Vec<Int>) -> Int
+  effects: Pure
+  requires: true
+  ensures: result >= 0
+{
+    return xs.len()
+}
+"""
+
+VEC_LEN_KNOWN = """
+module t_vec_len_known
+
+func known_len(xs: Vec<Int>) -> Int
+  effects: Pure
+  requires: xs.len() == 5
+  ensures: result == 5
+{
+    return xs.len()
+}
+"""
+
+VEC_PUSH_LEN = """
+module t_vec_push_len
+
+func push_len(xs: Vec<Int>) -> Int
+  effects: Pure
+  requires: true
+  ensures: result >= 0
+{
+    let ys: Vec<Int> = xs.push(1)
+    return ys.len()
+}
+"""
+
+VEC_INDEX_BAD = """
+module t_vec_index_bad
+
+func idx(xs: Vec<Int>) -> Int
+  effects: Pure
+  requires: true
+  ensures: result >= 0
+{
+    return xs[0]
+}
+"""
+
+
+def test_vec_len_trivial():
+    # B32: len без условий — ensures не доказуется (честный unknown).
+    mod, fn = _fn(VEC_LEN_OK, "len_of")
+    r = verify_function(mod, fn)
+    assert not r.proven, r
+    print("verifier: vec len trivial unknown ok")
+
+
+def test_vec_len_known():
+    # B32: при условии на длину ensures доказуется.
+    mod, fn = _fn(VEC_LEN_KNOWN, "known_len")
+    r = verify_function(mod, fn)
+    assert r.proven, r
+    print("verifier: vec len known proven ok")
+
+
+def test_vec_push_len_trivial():
+    # B32: push + len без условий — ensures не доказуется.
+    mod, fn = _fn(VEC_PUSH_LEN, "push_len")
+    r = verify_function(mod, fn)
+    assert not r.proven, r
+    print("verifier: vec push len trivial unknown ok")
+
+
+def test_vec_index_bad():
+    # B32: индексация без доказательства корректности индекса — unknown.
+    mod, fn = _fn(VEC_INDEX_BAD, "idx")
+    r = verify_function(mod, fn)
+    assert not r.proven, r
+    print("verifier: vec index bad unknown ok")
+
+
 def main():
     test_simple_proven()
     test_simple_unknown()
@@ -2122,6 +2208,10 @@ def main():
     test_mutual_arity_proven()
     test_mutual_arity_mismatch_unknown()
     test_mutual_group_missing_measure_unknown()
+    test_vec_len_trivial()
+    test_vec_len_known()
+    test_vec_push_len_trivial()
+    test_vec_index_bad()
     print("ALL OK")
 
 

@@ -60,7 +60,9 @@
 
 - [x] B32.0: этот план.
 - [x] B32.1: `_Vec`, `len`, индексация, `push` в `_Call`/`_Lin`;
-      добавлен метод `_make_lin` в `_BodyWalker` для проброса `types`.
+      добавлен метод `_make_lin` в `_BodyWalker` для проброса `types`;
+      тесты: `tools/test_verifier.py` — 4 новых теста (vec_len_trivial,
+      vec_len_known, vec_push_len_trivial, vec_index_bad).
 - [ ] B32.2: `for x in xs` — десугаринг в `while` + тесты.
 - [ ] B32.3: docs (`05-verification.md`, README), отметка плана, гейт.
 

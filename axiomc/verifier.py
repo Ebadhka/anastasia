@@ -556,6 +556,8 @@ def _bind_params(fn, structs) -> dict:
             env[p.name] = _Struct(
                 ty, {f: Lin.var(f"{p.name}${f}") for f in _int_field_names(decl)},
                 ref=_next_ref())
+        elif ty == "Vec":
+            env[p.name] = _Vec(Lin.var(p.name))
         else:
             env[p.name] = Lin.var(p.name)
     return env
@@ -600,7 +602,14 @@ class _CallContext:
             return _Struct(ty, {f: Lin.var(f"{base}${f}$c{n}")
                                 for f in _int_field_names(decl)},
                            ref=_next_ref())
+        if ty == "Vec":
+            return _Vec(Lin.var(f"{base}$c{n}"), ref=_next_ref())
         return Lin.var(f"{base}$c{n}")
+
+    def fresh_vector(self, length, base: str):
+        """Свежий вектор заданной длины (линейная форма + атом-идентичность)."""
+        self.fresh += 1
+        return _Vec(length, ref=_next_ref())
 
 
 # ---------------------------------------------------------------------------
@@ -650,11 +659,6 @@ class _Lin:
             if val is None:
                 raise UnsupportedError(
                     f"{expr.name!r}: в теле нет единственного return")
-            # Если переменная имеет тип Vec<T>, создаём _Vec с неизвестной длиной.
-            ty = self.types.get(expr.name)
-            if ty is not None and getattr(ty, "name", None) == "Vec":
-                # Длина неизвестна — используем 0 (для индекса будет unknown).
-                return _Vec(Lin.const(0), ref=_next_ref())
             return val
         if kind == "Old":
             # old(<expr>) — значение выражения на входе в функцию.
@@ -895,7 +899,7 @@ class _Lin:
             raise UnsupportedError("push: аргумент не вектор")
         for a in args:
             self.value(a)
-        return self.ctx.fresh_vector(val.length.added(Lin.const(1)), "push")
+        return self._fresh_vector(val.length.added(Lin.const(1)), "push")
 
     def _len(self, obj) -> Lin:
         """`xs.len()` — длина вектора (линейная форма)."""
@@ -911,7 +915,11 @@ class _Lin:
             raise UnsupportedError("push: аргумент не вектор")
         for a in args:
             self.value(a)
-        return self.ctx.fresh_vector(val.length.added(Lin.const(1)), "push")
+        return self._fresh_vector(val.length.added(Lin.const(1)), "push")
+
+    def _fresh_vector(self, length, base: str):
+        """Свежий вектор заданной длины (линейная форма + атом-идентичность)."""
+        return _Vec(length, ref=_next_ref())
 
     def _index(self, expr):
         """`xs[i]`: свежий атом элемента при доказуемо корректном индексе.

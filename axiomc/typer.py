@@ -1100,7 +1100,7 @@ class Typer:
                             f"из синхронного контекста. "
                             f"Добавьте await перед вызовом или оберните "
                             f"код в async-функцию.")
-            # B51+B56: Вывод типов для дженерик-функций.
+            # B51+B56+B57: Вывод типов для дженерик-функций.
             # Собираем маппинг generic_name -> конкретный тип из аргументов.
             generic_map: dict[str, TypeRef] = {}
             generic_names = {gp.name for gp in fn.type_params}
@@ -1113,7 +1113,7 @@ class Typer:
                     if param.ty.name not in generic_map and at is not None:
                         generic_map[param.ty.name] = at
                     continue
-                # Контейнер с generic-аргументом (Vec<T>, Option<T>)
+                # Контейнер с generic-аргументом (Vec<T>, Option<T>, Result<T,E>)
                 if param.ty.name in ("Vec", "Option", "Result") and param.ty.args:
                     if at and at.args:
                         for i, p_arg in enumerate(param.ty.args):
@@ -1121,6 +1121,14 @@ class Typer:
                                 tp = p_arg.name
                                 if tp not in generic_map:
                                     generic_map[tp] = at.args[i]
+                    # Рекурсивный обход для вложенных контейнеров
+                    elif not at.args and at.name in ("Vec", "Option", "Result"):
+                        # Для Vec<Vec<T>> — обход вложенного контейнера
+                        inner_t = self._extract_generic_from_type(at, param.ty, generic_names)
+                        if inner_t:
+                            for k, v in inner_t.items():
+                                if k not in generic_map:
+                                    generic_map[k] = v
                     continue
                 # Непрямой тип — сравниваем напрямую
                 if not type_eq(at, param.ty):
@@ -1171,6 +1179,30 @@ class Typer:
                 new_args = [self._resolve_type(a, generic_map) for a in ty.args]
                 return TypeRef(ty.name, new_args)
         return ty
+
+    def _extract_generic_from_type(self, actual: TypeRef, param: TypeRef, generic_names: set) -> dict:
+        """Извлечь generic-параметры из вложенного контейнера.
+
+        Например для Vec<Vec<T>>: извлекаем T из вложенного Vec.
+        """
+        result = {}
+        # Рекурсивно спускаемся по контейнеру
+        if param.name in ("Vec", "Option", "Result") and param.args:
+            for p_arg, a_arg in zip(param.args, actual.args):
+                if p_arg.name in generic_names:
+                    # нашли generic параметр
+                    if a_arg.name in generic_names:
+                        # вложенный generic — извлекаем из его аргументов
+                        inner = self._extract_generic_from_type(a_arg, a_arg, generic_names)
+                        result.update(inner)
+                    else:
+                        # конкретный тип
+                        result[p_arg.name] = a_arg
+                elif p_arg.name in ("Vec", "Option", "Result") and p_arg.args:
+                    # вложенный контейнер — рекурсия
+                    inner = self._extract_generic_from_type(a_arg, p_arg, generic_names)
+                    result.update(inner)
+        return result
 
     def _unwrap_task(self, ty: Optional[TypeRef]) -> Optional[TypeRef]:
         """Тип выражения, дающего Task(t) → t (для async-вызова, B52)."""

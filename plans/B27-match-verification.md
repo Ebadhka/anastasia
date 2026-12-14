@@ -53,16 +53,16 @@
 
 ## План реализации
 
-- [ ] B27.0: этот план.
-- [ ] B27.1: верификатор — разбор `match` в `return`/`let`/`assign`/
+- [x] B27.0: этот план.
+- [x] B27.1: верификатор — разбор `match` в `return`/`let`/`assign`/
       `ExprStmt`: пути по ветвям, тег варианта, payload-привязки,
       отрицания предыдущих дискриминантов, проверка исчерпывающности;
       `_module_enums` в контексте.
-- [ ] B27.2: тесты — enum-`match` доказан; литеральный `match` с
+- [x] B27.2: тесты — enum-`match` доказан; литеральный `match` с
       условным постусловием доказан; `Option`/`Result` доказаны;
       неисчерпывающий/вложенный шаблон — честный `unknown`;
       `match` в теле цикла — `unknown`.
-- [ ] B27.3: docs — `05-verification.md` (match path-sensitivity), README,
+- [x] B27.3: docs — `05-verification.md` (match path-sensitivity), README,
       отметка плана.
 
 ## Критерии

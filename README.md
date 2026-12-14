@@ -167,6 +167,11 @@ OP/
   - [x] Ветвление внутри цикла (B26): один виток обходится набором путей,
         сохранность инварианта — цель на каждый путь; вызовы видят условия
         своей ветви; `if/else` в теле цикла доказуем (`axiomc/verifier.py`)
+  - [x] `match` (B27): выражение-match в `return`/`let`/assign/statement —
+        путь на ветвь; тег варианта enum/Option/Result, литеральные
+        шаблоны над `Int`, payload-атомы, отрицания предыдущих
+        дискриминантов; неисчерпывающий match и вложенные шаблоны —
+        честный `unknown` (`axiomc/verifier.py`)
 - [x] Фаза 3 — тулинг и examples
   - [x] Тесты: чекер, эффекты, VM-контракты, VM-vs-Rust (enum/Option/ranges/indexing/invariants)
   - [x] Golden-тесты кодогенерации (`tools/test_emit_snapshot.py`, снимки в `tools/golden/`)

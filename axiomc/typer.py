@@ -1101,14 +1101,6 @@ class Typer:
             # B52: результат async-функции — Task(t); при проверке
             # типизируем его как inner (await развернёт Task -> t).
             callee_eff = self.effects.get(fn.name, frozenset({"pure"}))
-            if fn.is_async and ret_ty is not None:
-                inner = self._unwrap_task(ret_ty)
-                if inner is not None:
-                    ret_ty = inner
-            # Система эффектов (docs §5.2): множество эффектов callee
-            # должно входить в множество эффектов окружающей функции.
-            # Pure — нейтральный элемент: pure ⊆ любое множество, а
-            # pure-вызов разрешён всегда.
             # B52: async-функция из синхронного контекста запрещена.
             callee_is_async = fn.is_async
             if callee_is_async and not getattr(self, '_in_async', False):

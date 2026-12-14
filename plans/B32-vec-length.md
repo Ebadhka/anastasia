@@ -59,8 +59,9 @@
 ## Коммиты
 
 - [x] B32.0: этот план.
-- [x] B32.1: `_Vec`, `len`, индексация, `push` в `_Call`/`_Lin`;
-      тесты-заготовки в `tools/test_verifier.py`.
+- [x] B32.1: `_Vec`, `len`, индексация, `push` в `_Call`/`_Lin` (черновик;
+      тесты на `len`/`push`/`index` не проходят — нужно пробросить `types`
+      в `_Lin` при создании в `_BodyWalker`).
 - [ ] B32.2: `for x in xs` — десугаринг в `while` + тесты.
 - [ ] B32.3: docs (`05-verification.md`, README), отметка плана, гейт.
 

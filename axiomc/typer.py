@@ -1100,6 +1100,7 @@ class Typer:
                 ret_ty = self._resolve_type(ret_ty, generic_map)
             # B52: результат async-функции — Task(t); при проверке
             # типизируем его как inner (await развернёт Task -> t).
+            callee_eff = self.effects.get(fn.name, frozenset({"pure"}))
             if fn.is_async and ret_ty is not None:
                 inner = self._unwrap_task(ret_ty)
                 if inner is not None:
@@ -1108,19 +1109,17 @@ class Typer:
             # должно входить в множество эффектов окружающей функции.
             # Pure — нейтральный элемент: pure ⊆ любое множество, а
             # pure-вызов разрешён всегда.
-            callee_eff = self.effects.get(fn.name, frozenset({"pure"}))
-            current_eff = self.current_effect or frozenset({"pure"})
-            # B52: вызов async-функции из синхронного контекста запрещён;
-            # await развернёт Task(t) -> t (см. _unwrap_task).
-            if fn.is_async and not getattr(self, "_in_async", False):
-                self._error(
-                    expr.span,
-                    f"async-функция '{fn.name}' не может вызываться "
-                    f"из синхронного контекста")
+            # B52: async-функция из синхронного контекста запрещена.
+            callee_is_async = fn.is_async
+            if callee_is_async and not getattr(self, '_in_async', False):
+                self._error(expr.span,
+                            f"async-функция '{fn.name}' не может вызываться "
+                            f"из синхронного контекста")
             if fn.is_async and ret_ty is not None:
                 inner = self._unwrap_task(ret_ty)
                 if inner is not None:
                     ret_ty = inner
+            current_eff = self.current_effect or frozenset({"pure"})
             missing = callee_eff - frozenset({"pure"}) - current_eff
             if missing:
                 names = ", ".join(sorted(missing))

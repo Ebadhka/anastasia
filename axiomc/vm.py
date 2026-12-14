@@ -29,7 +29,7 @@ from .ast import (
     Module, Function, Param, Let, Assign, Return, If, For, While,
     ExprStmt, BinOp, UnaryOp, Range, Literal, Name, Call, FieldAccess,
     MatchExpr, Paren, Index, VecLit, EnumDecl, StructDecl, StructLit, Old,
-    FieldAssign, Lambda,
+    FieldAssign, Lambda, TraitDecl,
 )
 
 decimal.getcontext().prec = 50
@@ -315,6 +315,8 @@ class VM:
         self.types: Dict[str, Any] = {}
         # имя варианта -> (имя перечисления, Variant)
         self.variants: Dict[str, Any] = {}
+        # предикаты трейтов: имя трейта -> [(имя предиката, параметры, тело)]
+        self.trait_predicates: Dict[str, Any] = {}
         self.globals: Env = Env()
         # Стек снимков old(...) по вызовам функций: при входе в функцию
         # захватываются значения выражений old из ensures, чтобы постусловие
@@ -326,6 +328,8 @@ class VM:
 
     # ------------------------------------------------------------------ запуск
     def run_module(self, module: Module, entry: str = "main") -> Any:
+        # Собираем предикаты из трейтов
+        self.trait_predicates: Dict[str, Any] = {}
         for decl in module.decls:
             if isinstance(decl, Function):
                 self.functions[decl.name] = decl
@@ -335,6 +339,12 @@ class VM:
                     self.variants[variant.name] = (decl.name, variant)
             elif isinstance(decl, StructDecl):
                 self.types[decl.name] = decl
+            elif isinstance(decl, TraitDecl):
+                # Собираем предикаты трейта: [(имя, параметры, тело)]
+                preds = []
+                for pred_name, pred_params, pred_body in decl.predicates:
+                    preds.append((pred_name, pred_params, pred_body))
+                self.trait_predicates[decl.name] = preds
         # функция с именем entry как точка входа (если задана)
         if entry in self.functions:
             return self.call_function(self.functions[entry], [])
@@ -675,6 +685,18 @@ class VM:
         if isinstance(callee, Name):
             if callee.name in self.functions:
                 return self.call_function(self.functions[callee.name], args)
+            # проверка предикатов трейтов
+            if callee.name in self.trait_predicates:
+                preds = self.trait_predicates[callee.name]
+                # ищем предикат с таким именем
+                for pred_name, pred_params, pred_body in preds:
+                    if pred_name == callee.name:
+                        # создаём замыкание для выполнения тела предиката
+                        pred_env = Env(self.globals)
+                        for i, p in enumerate(pred_params):
+                            if i < len(args):
+                                pred_env.define(p, args[i])
+                        return self.eval_expr(pred_body, pred_env)
             if env.has(callee.name):
                 fn = env.get(callee.name)
                 if callable(fn):

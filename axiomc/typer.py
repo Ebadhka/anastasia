@@ -221,6 +221,30 @@ class TypeError_:
         )
 
     @classmethod
+    def type_mismatch_with_hint(cls, line, col, expected, got,
+                                context=None):
+        """Несовпадение типов с автоматической подсказкой."""
+        ctx = context or {}
+        # Подсказка зависит от типов
+        if got in NUMERIC_TYPES and expected in NUMERIC_TYPES:
+            hint = f"Используйте явное преобразование: {expected}({got})"
+        elif got == "Str" and expected == "Char":
+            hint = "Строку можно использовать как символ, если длина 1"
+        elif got == "Char" and expected == "Str":
+            hint = "Символ можно обернуть в строку: Str(c)"
+        elif got in ("Vec",) and expected in NUMERIC_TYPES:
+            hint = "Получен вектор, ожидается число"
+        else:
+            hint = None
+
+        return cls(
+            line=line, col=col, error_type="type_mismatch",
+            message="тип не совпадает",
+            expected=expected, got=got, context=ctx,
+            suggestion=hint,
+        )
+
+    @classmethod
     def unknown_type(cls, line, col, name, context=None):
         return cls(
             line=line, col=col, error_type="unknown_type",

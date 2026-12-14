@@ -111,6 +111,23 @@ def test_cli_parse_error_json():
     print("diagnostics: parse error --json ok")
 
 
+def test_type_mismatch_with_hint():
+    """type_mismatch_with_hint даёт автоматическую подсказку."""
+    sys.path.insert(0, str(ROOT))
+    from axiomc.typer import TypeError_
+    # Числа — подсказка о явном преобразовании
+    err = TypeError_.type_mismatch_with_hint(
+        1, 1, "Int", "Decimal", context={"привязка": "x"})
+    assert err.suggestion is not None
+    assert "преобразование" in err.suggestion.lower()
+    # Str -> Char — подсказка о длине
+    err2 = TypeError_.type_mismatch_with_hint(
+        1, 1, "Char", "Str", context={})
+    assert err2.suggestion is not None
+    assert "длин" in err2.suggestion.lower()
+    print("✓ test_type_mismatch_with_hint")
+
+
 def main():
     test_from_typer()
     test_from_module_error()
@@ -119,6 +136,7 @@ def main():
     test_cli_check_json_clean()
     test_cli_verify_json()
     test_cli_parse_error_json()
+    test_type_mismatch_with_hint()
     print("ALL OK")
 
 

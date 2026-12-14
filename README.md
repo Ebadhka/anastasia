@@ -185,8 +185,11 @@ OP/
         непрозрачен (`axiomc/verifier.py`)
   - [x] `for` по диапазону (B31): необязательный `invariant`; десугаринг в
         `while` (счётчик, снимки границ, шаг), авто-инвариант `i >= a`,
-        пустой постоянный диапазон; `for` по Vec — честный `unknown`
-        (`axiomc/verifier.py`)
+        пустой постоянный диапазон (`axiomc/verifier.py`)
+  - [x] Теория вектора (B32): длина как линейная форма (`_Vec`), `len(xs)`,
+        индексация с доказуемой корректностью `0 <= i < len`, `xs.push(v)`
+        как новый вектор; атом-идентичность против мутации при алиасинге
+        (`axiomc/verifier.py`); `for` по Vec — честный `unknown`
 - [x] Фаза 3 — тулинг и examples
   - [x] Тесты: чекер, эффекты, VM-контракты, VM-vs-Rust (enum/Option/ranges/indexing/invariants)
   - [x] Golden-тесты кодогенерации (`tools/test_emit_snapshot.py`, снимки в `tools/golden/`)

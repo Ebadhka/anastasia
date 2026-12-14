@@ -65,9 +65,10 @@
       vec_len_known, vec_push_len_trivial, vec_index_bad).
 - [x] B32.2: `for x in xs` — десугаринг в `while` + тесты.
       Реализовано: `_walk_for_vec` в `_BodyWalker`; `for x in xs { body }`
-      преобразуется в `i := 0; while i < len(xs) { x := xs[i]; body; i := i + 1 }`
-      с авто-инвариантом `0 <= i <= len(xs)`; на выходе — факт `i = len(xs)`.
-- [ ] B32.3: docs (`05-verification.md`, README), отметка плана, гейт.
+      преобразуется в `while i < len(xs) { i := 0 (служебный счётчик); x —
+      непрозрачный атом элемента; body; i := i + 1 }` с авто-инвариантом
+      `i >= 0`.
+- [x] B32.3: docs (`05-verification.md`, README), отметка плана, гейт.
 
 ## Критерии
 

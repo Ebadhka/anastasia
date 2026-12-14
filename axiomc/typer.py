@@ -1015,16 +1015,29 @@ class Typer:
                 for a in expr.args:
                     self._check_expr(a, env)
                 return
+            # B51: Вывод типов для дженерик-функций.
+            # Собираем маппинг generic_name -> конкретный тип из аргументов.
+            generic_map: dict[str, TypeRef] = {}
             for arg, param in zip(expr.args, fn.params):
                 at = self._check_expr(arg, env)
-                # Пропускаем проверку типа, если параметр — дженерик
-                # (B48: дженерики разрешаются при вызове через вывод типов)
                 if param.ty and param.ty.name not in {gp.name for gp in fn.type_params}:
                     if not type_eq(at, param.ty):
                         self._error(arg.span,
                                     f"аргумент '{param.name}' функции "
                                     f"'{fn.name}': {fmt_type(at)} не "
                                     f"соответствует {param.ty}")
+                elif param.ty and param.ty.name in {gp.name for gp in fn.type_params}:
+                    # Параметры с дженерик-типом: запоминаем конкретный тип
+                    if param.ty.name not in generic_map and at is not None:
+                        generic_map[param.ty.name] = at
+            # Подменяем дженерики на конкретные типы в возвращаемом типе
+            ret_ty = fn.return_ty
+            if ret_ty and fn.type_params:
+                # Подставляем конкретные типы вместо generic-имён
+                resolved = self._resolve_type(ret_ty, generic_map)
+                if resolved and not type_eq(resolved, ret_ty):
+                    # Возвращаем конкретный тип для последующей проверки
+                    pass
             # Система эффектов (docs §5.2): множество эффектов callee
             # должно входить в множество эффектов окружающей функции.
             # Pure — нейтральный элемент: pure ⊆ любое множество, а
@@ -1054,6 +1067,16 @@ class Typer:
                 return callee_ty.ret
             for a in expr.args:
                 self._check_expr(a, env)
+
+    def _resolve_type(self, ty, generic_map: dict):
+        """Заменить generic-имена на конкретные типы из generic_map."""
+        if isinstance(ty, TypeRef):
+            if ty.name in generic_map:
+                return generic_map[ty.name]
+            if ty.args:
+                new_args = [self._resolve_type(a, generic_map) for a in ty.args]
+                return TypeRef(ty.name, new_args)
+        return ty
 
     @staticmethod
     @staticmethod

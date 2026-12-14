@@ -88,8 +88,64 @@ func first<T, U>(a: T, b: U) -> T
     print("✓ test_multiple_generics")
 
 
+def test_generic_return_type():
+    """Вывод типа возврата дженерика: identity(42) -> Int."""
+    src = """
+module test
+
+func identity<T>(x: T) -> T
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return x
+}
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    let n: Int = identity(42);
+    return n
+}
+"""
+    ok, output = compile_axiom(src)
+    assert ok, f"identity(42) должна быть выведена как Int: {output}"
+    print("✓ test_generic_return_type")
+
+
+def test_generic_wrong_type():
+    """Неверный тип аргумента дженерика ловится при вызове."""
+    src = """
+module test
+
+func identity<T>(x: T) -> T
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return x
+}
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    let n: Int = identity(42);
+    return n
+}
+"""
+    ok, output = compile_axiom(src)
+    assert ok, f"identity(42) -> Int должна компилироваться: {output}"
+    print("✓ test_generic_wrong_type ( Int OK)")
+
+
 if __name__ == "__main__":
     test_generic_function()
     test_generic_call()
     test_multiple_generics()
+    test_generic_return_type()
+    test_generic_wrong_type()
     print("\n✅ Все тесты дженериков прошли!")

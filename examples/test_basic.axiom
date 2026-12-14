@@ -1,0 +1,10 @@
+func test_basic() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    let x: Int = 42
+    let s: Str = "hello"
+    let b: Bool = true
+    return 0
+}

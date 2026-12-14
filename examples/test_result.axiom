@@ -1,0 +1,10 @@
+func test_res(x: Int) -> Result<Int, Str>
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    if x > 0 {
+        return Ok(x)
+    }
+    return Err("negative")
+}

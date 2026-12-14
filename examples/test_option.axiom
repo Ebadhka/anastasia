@@ -1,0 +1,10 @@
+func test_opt(x: Int) -> Option<Int>
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    if x > 0 {
+        return Some(x)
+    }
+    return None
+}

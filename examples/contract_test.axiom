@@ -1,0 +1,16 @@
+func divide(a: Int, b: Int) -> Int
+  effects: Pure
+  requires: b != 0
+  ensures: result * b == a
+{
+  if b == 0 { panic "division by zero" }
+  return a / b
+}
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+  divide(10, 2)
+}

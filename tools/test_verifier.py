@@ -1485,10 +1485,13 @@ def test_loop_bad_preservation():
 
 
 def test_unsupported():
+    # Ackermann encoding: нелинейное произведение n * n — атом,
+    # обязательство ensures честно не доказано (unknown).
     mod, fn = _fn(CALL, "use")
     r = verify_function(mod, fn)
-    assert not r.proven and "вне разрешимого фрагмента" in r.obligation, r
-    print("verifier: unsupported unknown ok")
+    assert not r.proven, r
+    assert "не доказано" in r.obligation or "обязательство ensures" in r.obligation, r
+    print("verifier: nonlinear unknown ok")
 
 
 def test_two_loops():

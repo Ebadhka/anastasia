@@ -1,0 +1,8 @@
+func test_no_methods() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    let x: Int = 42
+    return x
+}

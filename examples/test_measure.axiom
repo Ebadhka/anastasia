@@ -1,0 +1,21 @@
+module test_measure
+
+func fact(n: Int) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: result >= 1
+  measure: n
+{
+    if n == 0 {
+        return 1
+    }
+    return n * fact(n - 1)
+}
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    fact(5)
+}

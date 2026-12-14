@@ -1,0 +1,9 @@
+func test_vec() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    let v: Vec<Int> = [1, 2, 3]
+    let x: Int = v[0]
+    return x
+}

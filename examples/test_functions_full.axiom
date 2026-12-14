@@ -1,0 +1,61 @@
+func simple_add(a: Int, b: Int) -> Int
+  effects: Pure
+  requires: true
+  ensures: result == a + b
+{
+    return a + b
+}
+
+func recursive_fact(n: Int) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: result >= 1
+{
+    if n == 0 {
+        return 1
+    }
+    return n * recursive_fact(n - 1)
+}
+
+func with_vec(v: Vec<Int>) -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    let total: Int = 0
+    for x in v {
+        total = total + x
+    }
+    return total
+}
+
+func conditional(x: Int, y: Int) -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    if x > y {
+        return x
+    }
+    return y
+}
+
+func nested_call(a: Int) -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return simple_add(a, 10)
+}
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    let sum: Int = simple_add(1, 2)
+    let fact: Int = recursive_fact(5)
+    let cond: Int = conditional(10, 20)
+    let nested: Int = nested_call(sum)
+    return sum + fact + cond + nested
+}

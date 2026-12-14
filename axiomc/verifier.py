@@ -700,8 +700,12 @@ class _Lin:
                     return right.scaled(left.const)
                 if right.is_const():
                     return left.scaled(right.const)
-                raise UnsupportedError(
-                    "нелинейное умножение: произведение двух переменных")
+                # Ackermann encoding: нелинейное произведение a * b —
+                # свежий атом prod$<ref>, связанный только тем, что
+                # (a * b) == (a * b). Никаких линейных фактов о a, b
+                # и prod не добавляем: звук по построению. Консистентность
+                # в рамках одного обязательства обеспечивает кэш.
+                return self._prod_atom(left, right)
             if expr.op == "/":
                 return self._div(left, right, expr)
             if expr.op == "%":
@@ -766,6 +770,28 @@ class _Lin:
         if axiom not in self.ctx.facts:
             self.ctx.facts.append(axiom)
         return q
+
+    def _prod_atom(self, left: Lin, right: Lin) -> Lin:
+        """Ackermann-атом нелинейного произведения `left * right`.
+
+        Кэш на ключ из структурных представлений left и right:
+        одинаковые произведения в рамках одного контекста (одного
+        обязательства) получают один и тот же атом — это позволяет
+        доказать `(a*b) == (a*b)`, не нарушая звукости. Разные
+        произведения — разные атомы, между которыми нет фактов.
+
+        Кэш живёт на _Lin (на обход), а не на _Ctx: при каждом вызове
+        `_Lin` создаётся заново, но ключ стабилен.
+        """
+        key = (left.coeffs, left.const, right.coeffs, right.const)
+        if not hasattr(self, '_prod_cache'):
+            self._prod_cache = {}
+        atom = self._prod_cache.get(key)
+        if atom is None:
+            name = f"prod${_next_ref()}"
+            atom = Lin.var(name)
+            self._prod_cache[key] = atom
+        return atom
 
     def _mod(self, numer: Lin, divisor: Lin, expr) -> Lin:
         """`numer % k`: r = n − k·q (q = trunc(n/k)); остаток со знаком n."""

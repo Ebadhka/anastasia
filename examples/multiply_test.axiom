@@ -1,0 +1,15 @@
+func multiply(a: Int, b: Int) -> Int
+  effects: Pure
+  requires: true
+  ensures: result == a * b
+{
+  return a * b
+}
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+  multiply(3, 4)
+}

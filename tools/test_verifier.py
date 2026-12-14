@@ -1334,6 +1334,76 @@ func ctor_arg_ok(n: Int) -> Res
 }
 """
 
+FOR_RANGE = """
+module t_for_range
+
+func count(from: Int, to: Int) -> Int
+  effects: Pure
+  requires: from >= 0
+  ensures: result >= 0
+{
+    var c: Int = 0
+    for i in from..to invariant c >= 0 and i >= from {
+        c = c + 1
+    }
+    return c
+}
+
+func tick(x: Int) -> Int
+  effects: Pure
+  requires: x >= 0
+  ensures: result >= 0
+{
+    return x
+}
+
+func auto(n: Int) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: result >= 0
+{
+    for i in 0..n {
+        tick(i)
+    }
+    return 0
+}
+
+func empty() -> Int
+  effects: Pure
+  requires: true
+  ensures: result == 0
+{
+    var acc: Int = 0
+    for i in 5..1 {
+        acc = acc + i
+    }
+    return acc
+}
+
+func bad_inv(from: Int, to: Int) -> Int
+  effects: Pure
+  requires: from >= 0
+  ensures: result >= 0
+{
+    var c: Int = 0
+    for i in from..to invariant c > 0 {
+        c = c + 1
+    }
+    return c
+}
+
+func vec_loop(xs: Vec<Int>) -> Int
+  effects: Pure
+  requires: true
+  ensures: result >= 0
+{
+    for x in xs {
+        let y: Int = x
+    }
+    return 0
+}
+"""
+
 ENS_CALL = """
 module t_ens_call
 
@@ -1785,6 +1855,50 @@ def test_ctor_argument_requires_checked():
     print("verifier: constructor argument requires checked ok")
 
 
+def test_for_range_invariant_proven():
+    # B31: for по диапазону с явным инвариантом — как while.
+    mod = _module(FOR_RANGE)
+    fns = {d.name: d for d in mod.decls if isinstance(d, Function)}
+    r = verify_function(mod, fns["count"])
+    assert r.proven, r
+    print("verifier: for range invariant proven ok")
+
+
+def test_for_auto_invariant_proven():
+    # Авто-инвариант `i >= 0` (постоянный старт) доказывает requires вызова.
+    mod = _module(FOR_RANGE)
+    fns = {d.name: d for d in mod.decls if isinstance(d, Function)}
+    r = verify_function(mod, fns["auto"])
+    assert r.proven, r
+    print("verifier: for auto invariant proven ok")
+
+
+def test_for_empty_range_proven():
+    # Постоянный пустой диапазон 5..1 — ноль итераций, тело недостижимо.
+    mod = _module(FOR_RANGE)
+    fns = {d.name: d for d in mod.decls if isinstance(d, Function)}
+    r = verify_function(mod, fns["empty"])
+    assert r.proven, r
+    print("verifier: for empty range proven ok")
+
+
+def test_for_bad_invariant_unknown():
+    mod = _module(FOR_RANGE)
+    fns = {d.name: d for d in mod.decls if isinstance(d, Function)}
+    r = verify_function(mod, fns["bad_inv"])
+    assert not r.proven and "инициализация" in r.obligation, r
+    print("verifier: for bad invariant unknown ok")
+
+
+def test_for_vec_unknown():
+    # for по Vec — вне фрагмента (нет теории длины/индексации).
+    mod = _module(FOR_RANGE)
+    fns = {d.name: d for d in mod.decls if isinstance(d, Function)}
+    r = verify_function(mod, fns["vec_loop"])
+    assert not r.proven and "диапазон" in r.obligation, r
+    print("verifier: for vec unknown ok")
+
+
 def test_call_in_ensures_checked():
     # Вызов в ensures регистрирует обязательство requires; оно должно
     # проверяться (иначе контракт callee использован незвучно).
@@ -1988,6 +2102,11 @@ def main():
     test_ctor_value_proven()
     test_ctor_arity_unknown()
     test_ctor_argument_requires_checked()
+    test_for_range_invariant_proven()
+    test_for_auto_invariant_proven()
+    test_for_empty_range_proven()
+    test_for_bad_invariant_unknown()
+    test_for_vec_unknown()
     test_call_in_ensures_checked()
     test_demo_module()
     test_recursive_unknown()

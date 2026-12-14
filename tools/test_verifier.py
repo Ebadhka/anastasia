@@ -1118,6 +1118,42 @@ func f(n: Int) -> Int
 }
 """
 
+MATCH_SUBJECT_REQUIRES = """
+module t_match_subject_requires
+
+enum Res { Ok(Int) Err(Int) }
+
+func mk(k: Int) -> Res
+  effects: Pure
+  requires: k >= 0
+  ensures: true
+{
+    return Ok(k)
+}
+
+func use_bad(n: Int) -> Int
+  effects: Pure
+  requires: true
+  ensures: result >= 0
+{
+    return match mk(n) {
+        Ok(v) => 1
+        Err(e) => 0
+    }
+}
+
+func use_ok(n: Int) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: result >= 0
+{
+    return match mk(n) {
+        Ok(v) => 1
+        Err(e) => 0
+    }
+}
+"""
+
 ENS_CALL = """
 module t_ens_call
 
@@ -1477,6 +1513,19 @@ def test_match_in_loop_unknown():
     print("verifier: match in loop unknown ok")
 
 
+def test_match_subject_requires_checked():
+    # Вызов в субъекте match обязан дать обязательство requires: при
+    # requires use_bad: true (а mk требует n >= 0) — честный unknown;
+    # при requires use_ok: n >= 0 — доказано.
+    mod = _module(MATCH_SUBJECT_REQUIRES)
+    fns = {d.name: d for d in mod.decls if isinstance(d, Function)}
+    bad = verify_function(mod, fns["use_bad"])
+    assert not bad.proven and "requires" in bad.obligation, bad
+    good = verify_function(mod, fns["use_ok"])
+    assert good.proven, good
+    print("verifier: match subject requires checked ok")
+
+
 def test_call_in_ensures_checked():
     # Вызов в ensures регистрирует обязательство requires; оно должно
     # проверяться (иначе контракт callee использован незвучно).
@@ -1671,6 +1720,7 @@ def main():
     test_match_nonexhaustive_unknown()
     test_match_nested_pattern_unknown()
     test_match_in_loop_unknown()
+    test_match_subject_requires_checked()
     test_call_in_ensures_checked()
     test_demo_module()
     test_recursive_unknown()

@@ -1226,9 +1226,12 @@ class _BodyWalker:
         """
         self.ctx.facts = list(facts)
         kind, index, k = self._match_variants(expr)
+        # Субъект вычисляется всегда: вызовы внутри него обязаны дать свои
+        # requires/факты, иначе субъект-вызов был бы незвучно пропущен.
+        subj_val = _Lin(env, self.params, self.ctx).value(expr.subject)
         subject = None
         if kind == "int":
-            subject = _Lin(env, self.params, self.ctx).lin(expr.subject)
+            subject = _Lin._as_lin(subj_val, expr.subject)
         base_facts = list(self.ctx.facts)
         self.match_count += 1
         m = self.match_count

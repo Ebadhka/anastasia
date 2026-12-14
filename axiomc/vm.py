@@ -77,10 +77,45 @@ def _builtin_char_at(s, i) -> str:
     return "\x00"
 
 
+def _builtin_map(lst: list, f) -> list:
+    """map: применяет функцию к каждому элементу списка."""
+    if not isinstance(lst, list):
+        raise AxiomError("map: первый аргумент должен быть Vec")
+    return [f(x) for x in lst]
+
+
+def _builtin_filter(lst: list, pred) -> list:
+    """filter: оставляет элементы, предикат которых истинен."""
+    if not isinstance(lst, list):
+        raise AxiomError("filter: первый аргумент должен быть Vec")
+    return [x for x in lst if pred(x)]
+
+
+def _builtin_fold(lst: list, init, f):
+    """fold: сворачивает список, начиная с init."""
+    if not isinstance(lst, list):
+        raise AxiomError("fold: первый аргумент должен быть Vec")
+    acc = init
+    for x in lst:
+        acc = f(acc, x)
+    return acc
+
+
+def _builtin_len(x) -> int:
+    """len: длина списка/строки/словаря."""
+    if isinstance(x, (list, str, dict)):
+        return len(x)
+    raise AxiomError(f"len: не поддерживается для {type(x).__name__}")
+
+
 BUILTINS = {
     "ord": _builtin_ord,
     "chr": _builtin_chr,
     "char_at": _builtin_char_at,
+    "map": _builtin_map,
+    "filter": _builtin_filter,
+    "fold": _builtin_fold,
+    "len": _builtin_len,
 }
 
 

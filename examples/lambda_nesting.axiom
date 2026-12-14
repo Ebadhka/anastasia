@@ -1,0 +1,10 @@
+module test
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    let f = fn(x: Int) -> Int { x + 1 };
+    let g = fn(y: Int) -> Int { f(y) * 2 };
+    return g(4);
+}

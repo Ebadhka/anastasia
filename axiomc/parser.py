@@ -335,7 +335,9 @@ class Parser:
             if self.at("EOF"):
                 raise self.err("неожиданный конец файла: не закрыта '{'")
             stmts.append(self.parse_stmt())
-            self.skip_newlines()
+            # Пропускаем терминаторы: `;` и переводы строк
+            while self.at("PUNCT", ";") or self.at("NEWLINE"):
+                self.next()
         self.expect_punct("}")
         return stmts
 

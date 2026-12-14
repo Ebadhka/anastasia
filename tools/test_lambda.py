@@ -82,8 +82,71 @@ func main() -> Int
     print("✓ test_lambda_capture")
 
 
+def test_map():
+    """map: применяет функцию к каждому элементу."""
+    src = """
+module test
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    let nums: Vec<Int> = [1, 2, 3];
+    let doubled = map(nums, fn(x: Int) -> Int { x * 2 });
+    return len(doubled);
+}
+"""
+    result = run_axiom(src)
+    assert result == "3", f"Ожидалось 3, получено {result}"
+    print("✓ test_map")
+
+
+def test_filter():
+    """filter: фильтрует по предикату."""
+    src = """
+module test
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    let nums: Vec<Int> = [1, 2, 3, 4, 5];
+    let evens = filter(nums, fn(x: Int) -> Bool { x % 2 == 0 });
+    return len(evens);
+}
+"""
+    result = run_axiom(src)
+    assert result == "2", f"Ожидалось 2, получено {result}"
+    print("✓ test_filter")
+
+
+def test_fold():
+    """fold: сворачивает список."""
+    src = """
+module test
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    let nums: Vec<Int> = [1, 2, 3, 4, 5];
+    let sum = fold(nums, 0, fn(acc: Int, x: Int) -> Int { acc + x });
+    return sum;
+}
+"""
+    result = run_axiom(src)
+    assert result == "15", f"Ожидалось 15, получено {result}"
+    print("✓ test_fold")
+
+
 if __name__ == "__main__":
     test_simple_lambda()
     test_lambda_two_params()
     test_lambda_capture()
+    test_map()
+    test_filter()
+    test_fold()
     print("\n✅ Все тесты лямбд прошли!")

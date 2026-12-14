@@ -44,7 +44,7 @@ from .ast import (
     BinOp, UnaryOp, Name, Literal, Paren, Old, Call,
     Let, Assign, Return, If, While, For, ExprStmt,
     FieldAccess, FieldAssign, Index, VecLit, StructLit,
-    Function, StructDecl,
+    Function, StructDecl, EnumDecl, MatchExpr, PatternName, PatternCall,
 )
 from .prover import (
     Formula, Lin, cmp_formula, negate, prove, UnsupportedError,
@@ -320,6 +320,17 @@ def _module_structs(module) -> dict:
     return structs
 
 
+def _module_enums(module) -> dict:
+    """name -> EnumDecl по всем перечислениям модуля (B27)."""
+    enums = {}
+    if module is None:
+        return enums
+    for decl in module.decls:
+        if isinstance(decl, EnumDecl):
+            enums[decl.name] = decl
+    return enums
+
+
 def _function_calls(module) -> dict:
     """name -> множество имён функций, вызываемых из тела и `ensures`."""
     graph = {}
@@ -538,9 +549,10 @@ def _bind_params(fn, structs) -> dict:
 class _CallContext:
     """Состояние модульной проверки: контракты, факты, обязательства."""
 
-    def __init__(self, contracts, structs=None):
+    def __init__(self, contracts, structs=None, enums=None):
         self.contracts = contracts
         self.structs = structs or {}
+        self.enums = enums or {}
         self.facts: List[Formula] = []        # накопленные гипотезы
         self.obligations = []                 # (снимок фактов, цель, метка)
         self.fresh = 0
@@ -791,6 +803,9 @@ class _Lin:
     def register_calls(self, expr) -> None:
         """Зарегистрировать обязательства/факты вызовов в выражении."""
         kind = type(expr).__name__
+        if kind == "MatchExpr":
+            raise UnsupportedError(
+                "match в этой позиции не верифицируется")
         if kind == "Call":
             self.lin(expr)
         elif kind == "BinOp":
@@ -991,6 +1006,7 @@ class _BodyWalker:
         self.invariants = []         # dict-и инвариантов циклов
         self.outcomes = []           # List[_Outcome] — пути исполнения
         self.max_paths = 64          # предел разветвления
+        self.match_count = 0         # счётчик match-выражений (уникальные теги)
 
     # --- обход statements -------------------------------------------------
 
@@ -1009,10 +1025,16 @@ class _BodyWalker:
         self.ctx.facts = facts
         for i, st in enumerate(stmts):
             if isinstance(st, Let):
+                if isinstance(st.value, MatchExpr):
+                    return self._exec_match_binding(st, stmts[i + 1:])
                 self.post[st.name] = self._value(st.value)
             elif isinstance(st, Assign):
+                if isinstance(st.value, MatchExpr):
+                    return self._exec_match_binding(st, stmts[i + 1:])
                 self.post[st.name] = self._value(st.value)
             elif isinstance(st, Return):
+                if isinstance(st.value, MatchExpr):
+                    return self._exec_match_return(st)
                 val = None if st.value is None else self._value(st.value)
                 return [_Outcome(dict(self.post), list(self.ctx.facts),
                                  val, True)]
@@ -1025,6 +1047,8 @@ class _BodyWalker:
             elif isinstance(st, FieldAssign):
                 self._assign_field(st)
             elif isinstance(st, ExprStmt):
+                if isinstance(st.expr, MatchExpr):
+                    return self._exec_match_stmt(st, stmts[i + 1:])
                 # Выражение-statement: на линейное состояние не влияет,
                 # но обязательства вызовов внутри него — влияют.
                 self._walk_calls(st.expr)
@@ -1049,6 +1073,220 @@ class _BodyWalker:
             else:
                 results.extend(self._exec(rest, dict(out.env),
                                           list(out.facts)))
+            if len(results) > self.max_paths:
+                raise UnsupportedError("слишком много ветвей исполнения")
+        return results
+
+    # --- match (B27) ------------------------------------------------------
+
+    def _eval_expr_paths(self, expr, env, facts):
+        """Значения выражения по путям match-ветвей (B27).
+
+        Для не-match — один путь `(значение, env, факты)`; для `MatchExpr`
+        — по пути на достижимую ветвь, с тегом варианта, payload-привязками
+        и отрицаниями предыдущих дискриминантов. Вложенные match в теле
+        ветви разворачиваются рекурсивно.
+        """
+        saved = self.ctx.facts
+        try:
+            return self._eval_expr_paths_inner(expr, env, facts)
+        finally:
+            self.ctx.facts = saved
+
+    def _eval_expr_paths_inner(self, expr, env, facts):
+        if not isinstance(expr, MatchExpr):
+            self.ctx.facts = list(facts)
+            val = _Lin(env, self.params, self.ctx).value(expr)
+            return [(val, env, list(self.ctx.facts))]
+        results = []
+        for arm_env, arm_facts, body in self._match_arms(expr, env, facts):
+            results.extend(
+                self._eval_expr_paths_inner(body, arm_env, arm_facts))
+            if len(results) > self.max_paths:
+                raise UnsupportedError("слишком много ветвей исполнения")
+        return results
+
+    def _match_variants(self, expr):
+        """Определить вид match: ("int", None, None) или ("enum", индексы, k).
+
+        Перечисление находится по именам шаблонов среди всех enum модуля либо
+        среди встроенных Option/Result. Неисчерпывающий match — `unknown`:
+        верификатор не полагается на тайпер.
+        """
+        names = []
+        literals = False
+        wildcard = False
+        for pattern, _body in expr.arms:
+            if isinstance(pattern, PatternName):
+                if pattern.name == "_":
+                    wildcard = True
+                else:
+                    names.append(pattern.name)
+            elif isinstance(pattern, PatternCall):
+                names.append(pattern.name)
+            elif pattern.literal is not None:
+                literals = True
+            else:
+                raise UnsupportedError("неизвестный шаблон match")
+        if names and literals:
+            raise UnsupportedError("match: смешаны варианты и литералы")
+        if not names:
+            if not wildcard:
+                raise UnsupportedError("match: не исчерпывающий")
+            return ("int", None, None)
+        used = set(names)
+        enum_decls = list(self.ctx.enums.values())
+        supers = [d for d in enum_decls
+                  if used <= {v.name for v in d.variants}]
+        exact = [d for d in supers
+                 if used == {v.name for v in d.variants}]
+        if len(exact) == 1:
+            order = [v.name for v in exact[0].variants]
+            return ("enum", {n: i for i, n in enumerate(order)}, len(order))
+        if len(exact) > 1:
+            raise UnsupportedError("match: неоднозначное перечисление")
+        if supers:
+            if not wildcard:
+                raise UnsupportedError("match: не исчерпывающий")
+            if len(supers) == 1:
+                order = [v.name for v in supers[0].variants]
+                return ("enum", {n: i for i, n in enumerate(order)},
+                        len(order))
+            raise UnsupportedError("match: неоднозначное перечисление")
+        if used <= {"Some", "None"}:
+            if not wildcard and used != {"Some", "None"}:
+                raise UnsupportedError("match: не исчерпывающий")
+            return ("enum", {"None": 0, "Some": 1}, 2)
+        if used <= {"Ok", "Err"}:
+            if not wildcard and used != {"Ok", "Err"}:
+                raise UnsupportedError("match: не исчерпывающий")
+            return ("enum", {"Ok": 0, "Err": 1}, 2)
+        raise UnsupportedError("match: не удалось определить перечисление")
+
+    def _pattern_info(self, pattern, kind, index, subject, tag, m):
+        """Дискриминант, payload-привязки и дополнительные условия шаблона.
+
+        Возвращает `(discriminant | None, bindings, conds)`; `None` —
+        wildcard (ветвь всеохватна, последующие недостижимы).
+        """
+        if isinstance(pattern, PatternName):
+            if pattern.name == "_":
+                return (None, {}, [])
+            if kind != "enum":
+                raise UnsupportedError(
+                    "match: именованный шаблон над Int")
+            if pattern.name not in index:
+                raise UnsupportedError(
+                    f"match: вариант {pattern.name!r} не найден")
+            disc = cmp_formula("==", tag, Lin.const(index[pattern.name]))
+            return (disc, {}, [])
+        if pattern.literal is not None:
+            if kind != "int" or subject is None:
+                raise UnsupportedError(
+                    "match: литеральный шаблон над перечислением")
+            lit = pattern.literal
+            if isinstance(lit, bool) or not isinstance(lit, int):
+                raise UnsupportedError("match: не целый литерал")
+            disc = cmp_formula("==", subject, Lin.const(lit))
+            return (disc, {}, [])
+        if isinstance(pattern, PatternCall):
+            if kind != "enum":
+                raise UnsupportedError(
+                    "match: конструктор в литеральном match")
+            if pattern.name not in index:
+                raise UnsupportedError(
+                    f"match: вариант {pattern.name!r} не найден")
+            disc = cmp_formula("==", tag, Lin.const(index[pattern.name]))
+            bindings = {}
+            conds = []
+            for j, sub in enumerate(pattern.subs):
+                payload = Lin.var(f"match${m}${pattern.name}${j}")
+                if isinstance(sub, PatternName):
+                    if sub.name == "_":
+                        continue
+                    bindings[sub.name] = payload
+                elif sub.literal is not None:
+                    lit = sub.literal
+                    if isinstance(lit, bool) or not isinstance(lit, int):
+                        raise UnsupportedError("match: не целый литерал")
+                    conds.append(cmp_formula("==", payload, Lin.const(lit)))
+                else:
+                    raise UnsupportedError(
+                        "match: вложенные шаблоны не верифицируются")
+            return (disc, bindings, conds)
+        raise UnsupportedError("неизвестный шаблон match")
+
+    def _match_arms(self, expr, env, facts):
+        """Развернуть match в пути `(env, facts, тело_ветви)` (B27).
+
+        Тег варианта — свежий целочисленный атом с фактом диапазона
+        `0 <= tag <= k-1` (у значения ровно один вариант). К фактам пути
+        добавляются дискриминант этой ветви и отрицания дискриминантов
+        предыдущих — так wildcard знает, что предыдущие шаблоны не подошли.
+        """
+        self.ctx.facts = list(facts)
+        kind, index, k = self._match_variants(expr)
+        subject = None
+        if kind == "int":
+            subject = _Lin(env, self.params, self.ctx).lin(expr.subject)
+        base_facts = list(self.ctx.facts)
+        self.match_count += 1
+        m = self.match_count
+        tag = Lin.var(f"match${m}$tag")
+        range_facts = []
+        if kind == "enum":
+            range_facts = [
+                cmp_formula(">=", tag, Lin.const(0)),
+                cmp_formula("<=", tag, Lin.const(k - 1)),
+            ]
+        previous = []
+        paths = []
+        for pattern, body in expr.arms:
+            disc, bindings, conds = self._pattern_info(
+                pattern, kind, index, subject, tag, m)
+            arm_env = dict(env)
+            arm_env.update(bindings)
+            arm_facts = (list(base_facts) + range_facts
+                         + ([disc] if disc is not None else [])
+                         + previous + conds)
+            paths.append((arm_env, arm_facts, body))
+            if disc is None:
+                # wildcard: последующие ветви статически недостижимы.
+                break
+            previous = previous + [negate(disc)]
+        return paths
+
+    def _exec_match_return(self, st):
+        base_env = dict(self.post)
+        base_facts = list(self.ctx.facts)
+        outs = []
+        for val, env, facts in self._eval_expr_paths(
+                st.value, base_env, base_facts):
+            outs.append(_Outcome(dict(env), list(facts), val, True))
+        return outs
+
+    def _exec_match_binding(self, st, rest):
+        base_env = dict(self.post)
+        base_facts = list(self.ctx.facts)
+        results = []
+        for val, env, facts in self._eval_expr_paths(
+                st.value, base_env, base_facts):
+            self.post = dict(env)
+            self.ctx.facts = list(facts)
+            self.post[st.name] = val
+            results.extend(
+                self._exec(rest, dict(self.post), list(self.ctx.facts)))
+            if len(results) > self.max_paths:
+                raise UnsupportedError("слишком много ветвей исполнения")
+        return results
+
+    def _exec_match_stmt(self, st, rest):
+        base_env = dict(self.post)
+        base_facts = list(self.ctx.facts)
+        results = []
+        for _val, env, facts in self._eval_expr_paths(
+                st.expr, base_env, base_facts):
+            results.extend(self._exec(rest, dict(env), list(facts)))
             if len(results) > self.max_paths:
                 raise UnsupportedError("слишком много ветвей исполнения")
         return results
@@ -1308,10 +1546,11 @@ def obligation_of(fn, module=None) -> dict:
     group = _recursion_partners(module, name) if inductive else None
     contracts = _module_contracts(module)
     structs = _module_structs(module)
+    enums = _module_enums(module)
     params = _bind_params(fn, structs)
     # Вызовы в requires самой функции — вне фрагмента (пустые контракты),
     # но типы записей для доступа к полям доступны.
-    req_ctx = _CallContext({}, structs)
+    req_ctx = _CallContext({}, structs, enums)
     hyps = [_Bool(_Lin(params, params, req_ctx)).boolean(e)
             for e in fn.requires]
     # Инварианты типов параметров: корректное значение записи им
@@ -1327,7 +1566,7 @@ def obligation_of(fn, module=None) -> dict:
             continue
     # Аксиомы деления/остатка, встреченных в requires/инвариантах параметров.
     hyps.extend(req_ctx.facts)
-    ctx = _CallContext(contracts, structs)
+    ctx = _CallContext(contracts, structs, enums)
     ctx.facts = list(hyps)
     if inductive:
         # Рамка индукции (B21/B22/B24): measure-аннотация и цель

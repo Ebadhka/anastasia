@@ -391,16 +391,11 @@ class Parser:
             ty = self.parse_type()
         self.expect_punct("=")
         value = self.parse_expr()
-        # Если тип не указан и значение — lambda, выводим тип
-        if ty is None and hasattr(value, 'params'):
-            # Выводим тип на основе параметров и тела
+        # Если значение — lambda, тип выводится автоматически
+        if hasattr(value, 'params'):
             from .ast import TypeRef, FnType
-            param_tys = [p[1] for p in value.params if p[1] is not None]
-            if value.ret_ty is not None:
-                ret_ty = value.ret_ty
-            else:
-                # Простой вывод: если тело — Int, то и возврат Int
-                ret_ty = TypeRef("Int")
+            param_tys = [p[1] if p[1] is not None else TypeRef("Any") for p in value.params]
+            ret_ty = value.ret_ty if value.ret_ty is not None else TypeRef("Any")
             ty = FnType(params=param_tys, ret=ret_ty)
         return Let(name.text, ty, value, mutable=(kw.text == "var"))
 

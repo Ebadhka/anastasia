@@ -1,0 +1,11 @@
+module test
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    let double = fn(x: Int) -> Int { x * 2 };
+    let nums: Vec<Int> = [1, 2, 3];
+    let doubled = map(nums, double);
+    return len(doubled);
+}

@@ -33,7 +33,7 @@ from .ast import (
     Module, Function, Let, Assign, Return, If, For, While,
     ExprStmt, BinOp, UnaryOp, Range, Literal, Name, Call, FieldAccess,
     MatchExpr, Paren, TypeRef, PatternName, PatternCall, Index, VecLit,
-    EnumDecl, StructDecl, StructLit, Old, FieldAssign,
+    EnumDecl, StructDecl, StructLit, Old, FieldAssign, Lambda,
 )
 
 # ---------------------------------------------------------------------------
@@ -65,22 +65,41 @@ class TypeUnion:
 
 #: Встроенные функции уровня ядра: имя -> (типы параметров, тип возврата).
 #: Отражает BUILTINS в vm.py.
+#: Для функций высших порядков (map, filter, fold) используется
+#: "Lambda" как плейсхолдер — проверка типов лямбд пока не реализована.
 BUILTIN_SIGNATURES = {
     "ord": ([TypeUnion("Char", "Str")], TypeRef("Int")),
     "chr": ([TypeRef("Int")], TypeRef("Char")),
     "char_at": ([TypeRef("Str"), TypeRef("Int")], TypeRef("Str")),
+    "len": ([TypeRef("Vec")], TypeRef("Int")),
+    "map": ([TypeRef("Vec"), TypeRef("Lambda")], TypeRef("Vec")),
+    "filter": ([TypeRef("Vec"), TypeRef("Lambda")], TypeRef("Vec")),
+    "fold": ([TypeRef("Vec"), TypeRef("Any"), TypeRef("Lambda")], TypeRef("Any")),
 }
 
 
-def type_eq(a: Optional[TypeRef], b: Optional[TypeRef]) -> bool:
+def type_eq(a, b) -> bool:
     """Структурное равенство типов.
 
     None (неизвестный тип) совместим со всем — так доменные типы
     (Money, Address и т.п.) не ломают проверку до появления
     деклараций типов.
+
+    Поддерживает `TypeRef` и `FnType`.
     """
     if a is None or b is None:
         return True
+    # Сравнение FnType (только с FnType)
+    from .ast import FnType
+    if isinstance(a, FnType) or isinstance(b, FnType):
+        if not (isinstance(a, FnType) and isinstance(b, FnType)):
+            return False
+        if len(a.params) != len(b.params):
+            return False
+        if not type_eq(a.ret, b.ret):
+            return False
+        return all(type_eq(x, y) for x, y in zip(a.params, b.params))
+    # Сравнение TypeRef
     if a.name != b.name:
         return False
     # Пустой вектор `[]` (без указания типа элемента) совместим с любым
@@ -536,9 +555,36 @@ class Typer:
                 self._bind_pattern(pattern, arm_env, subject_type)
                 self._check_expr(body, arm_env)
             return None
+        if isinstance(expr, Lambda):
+            return self._check_lambda(expr, env)
         if isinstance(expr, StructLit):
             return self._check_struct_lit(expr, env)
         return None
+
+    def _check_lambda(self, expr, env: Dict[str, TypeRef]) -> Optional[TypeRef]:
+        """Проверить лямбду: fn(params) -> RetTy { body }."""
+        from axiomc.ast import Lambda, TypeRef, FnType
+        # Создание окружения для параметров
+        lambda_env = dict(env)
+        param_tys = []
+        for name, ty in expr.params:
+            if ty is not None:
+                lambda_env[name] = ty
+                param_tys.append(ty)
+            else:
+                # Параметр без аннотации — тип неизвестен
+                # (выведется из контекста использования)
+                param_tys.append(None)
+        # Проверка тела
+        self._check_expr(expr.body, lambda_env)
+        # Возвращаемый тип
+        if expr.ret_ty is not None:
+            ret_ty = expr.ret_ty
+        else:
+            # Если нет аннотации — тип выводится из тела
+            ret_ty = getattr(expr.body, 'ty', None)
+        # Возвращаем FnType — полный тип лямбды
+        return FnType(params=param_tys, ret=ret_ty)
 
     def _check_struct_lit(self, expr, env: Dict[str, TypeRef]) -> Optional[TypeRef]:
         """Проверить литерал доменного типа `Name { field: expr, ... }`."""
@@ -683,10 +729,24 @@ class Typer:
                         f"{fmt_type(at)} не соответствует {fmt_type(fty)}",
                     )
             return TypeRef(enum_name)
-        # Аргументы проверяются один раз: в цикле по параметрам (известная
-        # функция) либо отдельно (неизвестная функция / не-имя в callee).
+        # Пользовательские функции
         if isinstance(callee, Name):
             if callee.name not in self.functions:
+                # Проверка: может быть лямбдой в переменной?
+                var_ty = env.get(callee.name)
+                from .ast import FnType
+                if isinstance(var_ty, FnType):
+                    # Вызов лямбды: проверяем аргументы
+                    for i, arg in enumerate(expr.args):
+                        at = self._check_expr(arg, env)
+                        if i < len(var_ty.params):
+                            param_ty = var_ty.params[i]
+                            if param_ty is not None and not type_eq(at, param_ty):
+                                self._error(arg.span,
+                                            f"аргумент {i+1} лямбды: "
+                                            f"{fmt_type(at)} не соответствует "
+                                            f"{fmt_type(param_ty)}")
+                    return var_ty.ret
                 self._error(callee.span,
                             f"вызов неизвестной функции '{callee.name}'")
                 for a in expr.args:
@@ -720,10 +780,24 @@ class Typer:
                             f"функция '{fn.name}' имеет эффект(ы) {names}, "
                             f"но окружающая функция их не объявляет")
         else:
-            self._check_expr(callee, env)
+            # Вызов не-имени: может быть лямбдой в callee
+            callee_ty = self._check_expr(callee, env)
+            from .ast import FnType
+            if isinstance(callee_ty, FnType):
+                for i, arg in enumerate(expr.args):
+                    at = self._check_expr(arg, env)
+                    if i < len(callee_ty.params):
+                        param_ty = callee_ty.params[i]
+                        if param_ty is not None and not type_eq(at, param_ty):
+                            self._error(arg.span,
+                                        f"аргумент {i+1} лямбды: "
+                                        f"{fmt_type(at)} не соответствует "
+                                        f"{fmt_type(param_ty)}")
+                return callee_ty.ret
             for a in expr.args:
                 self._check_expr(a, env)
 
+    @staticmethod
     @staticmethod
     def _builtin_arg_ok(pty, at: Optional[TypeRef]) -> bool:
         """Сравнить тип аргумента встроенной функции с объявленным.
@@ -733,6 +807,9 @@ class Typer:
         """
         if isinstance(pty, TypeUnion):
             return at is not None and at.name in pty.names
+        # Lambda и Any — плейсхолдеры для функций высших порядков
+        if isinstance(pty, TypeRef) and pty.name in ("Lambda", "Any"):
+            return True
         return type_eq(at, pty)
 
     def _bind_pattern(self, pattern, env: Dict[str, TypeRef],

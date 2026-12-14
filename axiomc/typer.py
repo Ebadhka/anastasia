@@ -1098,22 +1098,33 @@ class Typer:
                             f"из синхронного контекста. "
                             f"Добавьте await перед вызовом или оберните "
                             f"код в async-функцию.")
-            # B51: Вывод типов для дженерик-функций.
+            # B51+B56: Вывод типов для дженерик-функций.
             # Собираем маппинг generic_name -> конкретный тип из аргументов.
             generic_map: dict[str, TypeRef] = {}
+            generic_names = {gp.name for gp in fn.type_params}
             for arg, param in zip(expr.args, fn.params):
                 at = self._check_expr(arg, env)
-                if param.ty and param.ty.name not in {gp.name for gp in fn.type_params}:
-                    if not type_eq(at, param.ty):
-                        self._error(arg.span,
-                                    f"аргумент '{param.name}' функции "
-                                    f"'{fn.name}': {fmt_type(at)} не "
-                                    f"соответствует {param.ty}")
-                elif param.ty and param.ty.name in {gp.name for gp in fn.type_params}:
-                    # Параметры с дженерик-типом: запоминаем конкретный тип
+                if not param.ty:
+                    continue
+                # Прямой generic-параметр (T)
+                if param.ty.name in generic_names and not param.ty.args:
                     if param.ty.name not in generic_map and at is not None:
                         generic_map[param.ty.name] = at
-            # B51: возвращаем конкретизированный тип результата.
+                    continue
+                # Контейнер с generic-аргументом (Vec<T>, Option<T>)
+                if param.ty.name in ("Vec", "Option", "Result") and param.ty.args:
+                    for i, p_arg in enumerate(param.ty.args):
+                        if p_arg.name in generic_names and i < len(at.args):
+                            tp = p_arg.name
+                            if tp not in generic_map:
+                                generic_map[tp] = at.args[i]
+                    continue
+                # Непрямой тип — сравниваем напрямую
+                if not type_eq(at, param.ty):
+                    self._error(arg.span,
+                                f"аргумент '{param.name}' функции "
+                                f"'{fn.name}': {fmt_type(at)} не "
+                                f"соответствует {param.ty}")
             ret_ty = fn.return_ty
             if ret_ty and fn.type_params:
                 ret_ty = self._resolve_type(ret_ty, generic_map)

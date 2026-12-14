@@ -524,7 +524,7 @@ def _induction_reason(module, fn):
                 "(цикл в графе вызовов; measure не задана)")
     partners = _recursion_partners(module, name)
     if len(partners) <= 1:
-        return None  # само-рекурсия: рамки по узлу {fn} достаточно (B21)
+        return None
     # Взаимная рекурсия (B22): мера обязана быть общей по всей группе.
     decls = _module_functions(module)
     for other in sorted(partners):
@@ -1970,6 +1970,13 @@ def obligation_of(fn, module=None) -> dict:
     reason = _induction_reason(module, fn)
     if reason is not None:
         raise UnsupportedError(reason)
+
+    # Если measure не задана, но рекурсивная — пробуем вывести автоматически
+    if measure is None and name in _cyclic_functions(module):
+        inferred = _infer_measure(module, fn)
+        if inferred is not None:
+            measure = inferred
+
     # Рамка индукции — только для функций цикла с measure (само-рекурсия или
     # SCC-группа с общей мерой); measure у не-рекурсивных функций игнорируется
     # (аннотация убывания).

@@ -142,6 +142,36 @@ func main() -> Int
     print("✓ test_generic_wrong_type ( Int OK)")
 
 
+def test_nested_generic():
+    """Вложенный дженерик: func outer<T>(xss: Vec<Vec<T>>) -> T.
+
+    Аргумент Vec[Vec[Int]] должен дать привязку T = Int.
+    """
+    src = """
+module test
+
+func outer<T>(xss: Vec<Vec<T>>) -> T
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return xss[0][0]
+}
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    let xs: Vec<Vec<Int>> = [[1, 2], [3, 4]];
+    return outer(xs)
+}
+"""
+    ok, output = compile_axiom(src)
+    assert ok, f"Вложенный дженерик должен компилироваться: {output}"
+    print("✓ test_nested_generic")
+
+
 
 
 def test_generic_let_annotation():
@@ -204,6 +234,7 @@ if __name__ == "__main__":
     test_multiple_generics()
     test_generic_return_type()
     test_generic_wrong_type()
+    test_nested_generic()
     test_generic_let_annotation()
     test_generic_let_wrong_type()
     print("\n✅ Все тесты дженериков прошли!")

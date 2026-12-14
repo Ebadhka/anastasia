@@ -1106,32 +1106,13 @@ class Typer:
             generic_names = {gp.name for gp in fn.type_params}
             for arg, param in zip(expr.args, fn.params):
                 at = self._check_expr(arg, env)
-                if not param.ty:
+                if not param.ty or at is None:
                     continue
-                # Прямой generic-параметр (T)
-                if param.ty.name in generic_names and not param.ty.args:
-                    if param.ty.name not in generic_map and at is not None:
-                        generic_map[param.ty.name] = at
-                    continue
-                # Контейнер с generic-аргументом (Vec<T>, Option<T>, Result<T,E>)
-                if param.ty.name in ("Vec", "Option", "Result") and param.ty.args:
-                    if at and at.args:
-                        for i, p_arg in enumerate(param.ty.args):
-                            if p_arg.name in generic_names and i < len(at.args):
-                                tp = p_arg.name
-                                if tp not in generic_map:
-                                    generic_map[tp] = at.args[i]
-                    # Рекурсивный обход для вложенных контейнеров
-                    elif not at.args and at.name in ("Vec", "Option", "Result"):
-                        # Для Vec<Vec<T>> — обход вложенного контейнера
-                        inner_t = self._extract_generic_from_type(at, param.ty, generic_names)
-                        if inner_t:
-                            for k, v in inner_t.items():
-                                if k not in generic_map:
-                                    generic_map[k] = v
-                    continue
-                # Непрямой тип — сравниваем напрямую
-                if not type_eq(at, param.ty):
+                # Рекурсивное сопоставление паттерна параметра и фактического
+                # типа аргумента: покрывает и листовой T, и Vec<T>, и вложенные
+                # Vec<Vec<T>> (привязка T = Int из Vec[Vec[Int]]).
+                self._match_generic(param.ty, at, generic_names, generic_map)
+                if not type_eq(at, param.ty) and not self._has_generic_param(param.ty, generic_names):
                     self._error(arg.span,
                                 f"аргумент '{param.name}' функции "
                                 f"'{fn.name}': {fmt_type(at)} не "
@@ -1180,29 +1161,34 @@ class Typer:
                 return TypeRef(ty.name, new_args)
         return ty
 
-    def _extract_generic_from_type(self, actual: TypeRef, param: TypeRef, generic_names: set) -> dict:
-        """Извлечь generic-параметры из вложенного контейнера.
+    def _match_generic(self, pattern: TypeRef, actual: TypeRef,
+                       generic_names: set, result: dict) -> None:
+        """Рекурсивно сопоставить тип-паттерн с фактическим типом.
 
-        Например для Vec<Vec<T>>: извлекаем T из вложенного Vec.
+        Заполняет `result` (generic_name -> TypeRef) для всех найденных
+        параметров. Работает для вложенных контейнеров: `Vec<Vec<T>>`
+        против `Vec[Vec[Int]]` даёт `T = Int`.
         """
-        result = {}
-        # Рекурсивно спускаемся по контейнеру
-        if param.name in ("Vec", "Option", "Result") and param.args:
-            for p_arg, a_arg in zip(param.args, actual.args):
-                if p_arg.name in generic_names:
-                    # нашли generic параметр
-                    if a_arg.name in generic_names:
-                        # вложенный generic — извлекаем из его аргументов
-                        inner = self._extract_generic_from_type(a_arg, a_arg, generic_names)
-                        result.update(inner)
-                    else:
-                        # конкретный тип
-                        result[p_arg.name] = a_arg
-                elif p_arg.name in ("Vec", "Option", "Result") and p_arg.args:
-                    # вложенный контейнер — рекурсия
-                    inner = self._extract_generic_from_type(a_arg, p_arg, generic_names)
-                    result.update(inner)
-        return result
+        if pattern.name in generic_names and not pattern.args:
+            # Листовой generic-параметр — привязываем весь фактический тип.
+            if pattern.name not in result:
+                result[pattern.name] = actual
+            return
+        if pattern.name != actual.name or not pattern.args:
+            return
+        # Контейнеры: сопоставляем аргументы по позициям.
+        if len(pattern.args) != len(actual.args):
+            return
+        for p_arg, a_arg in zip(pattern.args, actual.args):
+            self._match_generic(p_arg, a_arg, generic_names, result)
+
+    def _has_generic_param(self, pattern: TypeRef, generic_names: set) -> bool:
+        """Проверить, содержит ли тип-паттерн generic-параметры."""
+        if pattern.name in generic_names:
+            return True
+        if pattern.args:
+            return any(self._has_generic_param(a, generic_names) for a in pattern.args)
+        return False
 
     def _unwrap_task(self, ty: Optional[TypeRef]) -> Optional[TypeRef]:
         """Тип выражения, дающего Task(t) → t (для async-вызова, B52)."""

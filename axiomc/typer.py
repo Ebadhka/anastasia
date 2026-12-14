@@ -34,7 +34,7 @@ from .ast import (
     ExprStmt, BinOp, UnaryOp, Range, Literal, Name, Call, FieldAccess,
     MatchExpr, Paren, TypeRef, PatternName, PatternCall, Index, VecLit,
     EnumDecl, StructDecl, StructLit, Old, FieldAssign, Lambda,
-    TraitDecl, TraitImpl,
+    TraitDecl, TraitImpl, Await,
 )
 
 # ---------------------------------------------------------------------------
@@ -627,6 +627,12 @@ class Typer:
             ot = self._check_expr(expr.operand, env)
             self._check_unary(expr, ot)
             return ot
+        if isinstance(expr, Await):
+            # Await проверяет, что выражение — асинхронное.
+            # Пока не моделируем типы асинхронности, просто проверяем inner.
+            inner_t = self._check_expr(expr.inner, env)
+            # TODO: добавить проверку, что функция содержит await
+            return inner_t
         if isinstance(expr, Call):
             return self._check_call(expr, env)
         if isinstance(expr, FieldAccess):

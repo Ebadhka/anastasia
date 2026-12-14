@@ -43,6 +43,8 @@ KEYWORDS = {
     "impl": "impl",
     "for": "for",
     "predicate": "predicate",
+    "async": "async",
+    "await": "await",
 }
 
 # Односимвольные и составные операторы (длиннее — раньше).

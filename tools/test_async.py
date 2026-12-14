@@ -1,0 +1,95 @@
+# -*- coding: utf-8 -*-
+"""Тесты асинхронности (B47): async func и await."""
+
+import os
+import sys
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def compile_axiom(src: str) -> tuple[bool, str]:
+    """Компилирует Axiom-модуль и возвращает (успех, вывод)."""
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        src_path = Path(tmp) / "test.axiom"
+        src_path.write_text(src, encoding="utf-8")
+        env = os.environ.copy()
+        env["PYTHONIOENCODING"] = "utf-8"
+        proc = subprocess.run(
+            [sys.executable, "-m", "axiomc.cli", "check", str(src_path)],
+            capture_output=True, text=True, encoding="utf-8",
+            cwd=str(ROOT), env=env,
+        )
+        return proc.returncode == 0, proc.stdout + proc.stderr
+
+
+def test_async_func():
+    """Асинхронная функция компилируется."""
+    src = """
+module test
+
+async func fetch_data(url: Str) -> Str
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return "data"
+}
+"""
+    ok, output = compile_axiom(src)
+    assert ok, f"async func должна компилироваться: {output}"
+    print("✓ test_async_func")
+
+
+def test_await_expr():
+    """Выражение await внутри асинхронной функции компилируется."""
+    src = """
+module test
+
+async func load() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    let x = await compute();
+    return x
+}
+
+func compute() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return 42
+}
+"""
+    ok, output = compile_axiom(src)
+    assert ok, f"await должен компилироваться: {output}"
+    print("✓ test_await_expr")
+
+
+def test_async_without_await():
+    """Асинхронная функция без await компилируется."""
+    src = """
+module test
+
+async func simple() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return 10
+}
+"""
+    ok, output = compile_axiom(src)
+    assert ok, f"async func без await должна компилироваться: {output}"
+    print("✓ test_async_without_await")
+
+
+if __name__ == "__main__":
+    test_async_func()
+    test_await_expr()
+    test_async_without_await()
+    print("\n✅ Все тесты асинхронности прошли!")

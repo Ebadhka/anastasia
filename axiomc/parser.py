@@ -111,6 +111,14 @@ class Parser:
                                     (mod_tok.line, mod_tok.col)))
             elif self.at_kw("func"):
                 decls.append(self._mark(self.parse_func(), start))
+            elif self.at_kw("async"):
+                async_tok = self.next()
+                if not self.at_kw("func"):
+                    raise self.err(
+                        f"после 'async' ожидалось 'func', "
+                        f"получено {self.peek().text!r}")
+                # Не consumption-им func — parse_func сделает это сам
+                decls.append(self._mark(self.parse_func(async_mode=True), async_tok))
             elif self.at_kw("enum"):
                 decls.append(self._mark(self._parse_enum(), start))
             elif self.at_kw("struct", "type"):
@@ -134,7 +142,7 @@ class Parser:
         return node
 
     # ------------------------------------------------------------------- func
-    def parse_func(self):
+    def parse_func(self, async_mode: bool = False):
         from .ast import Function, Param
         func_tok = self.peek()
         self.expect_kw("func")
@@ -203,6 +211,7 @@ class Parser:
             ensures=ensures,
             measure=measure,
             cost=cost,
+            is_async=async_mode,
             body=body,
         )
         fn.span = (func_tok.line, func_tok.col)
@@ -672,7 +681,11 @@ class Parser:
         return left
 
     def parse_unary(self):
-        from .ast import UnaryOp
+        from .ast import UnaryOp, Await
+        if self.at_kw("await"):
+            op_tok = self.next()
+            inner = self.parse_unary()
+            return Await(inner).with_span(op_tok)
         if self.at("PUNCT", "-") or self.at("PUNCT", "!"):
             op_tok = self.next()
             return UnaryOp(op_tok.text, self.parse_unary()).with_span(op_tok)

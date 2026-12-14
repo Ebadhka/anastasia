@@ -369,6 +369,12 @@ class CostAnnotation:
 
 
 @dataclass
+class Await(Expr):
+    """Выражение ожидания (B47): ``await expr``."""
+    inner: Expr
+
+
+@dataclass
 class Function:
     name: str
     params: List[Param] = field(default_factory=list)
@@ -381,6 +387,8 @@ class Function:
     measure: Optional[List[Expr]] = None
     # Аннотация сложности (B46).
     cost: Optional[CostAnnotation] = None
+    # Асинхронность (B47): функция помечена `async`.
+    is_async: bool = False
     body: List[object] = field(default_factory=list)
     span: tuple = ()                     # (line, col) — для диагностики
 

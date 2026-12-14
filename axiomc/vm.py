@@ -29,7 +29,7 @@ from .ast import (
     Module, Function, Param, Let, Assign, Return, If, For, While,
     ExprStmt, BinOp, UnaryOp, Range, Literal, Name, Call, FieldAccess,
     MatchExpr, Paren, Index, VecLit, EnumDecl, StructDecl, StructLit, Old,
-    FieldAssign, Lambda, TraitDecl,
+    FieldAssign, Lambda, TraitDecl, Await,
 )
 
 decimal.getcontext().prec = 50
@@ -565,6 +565,10 @@ class VM:
             return self.eval_binop(expr, env)
         if isinstance(expr, UnaryOp):
             return self.eval_unary(expr, env)
+        if isinstance(expr, Await):
+            # Await: в текущей модели VM асинхронность не реализуем,
+            # просто вычисляем inner (как синхронное выражение).
+            return self.eval_expr(expr.inner, env)
         if isinstance(expr, Range):
             return self.eval_range(expr, env)
         if isinstance(expr, Call):

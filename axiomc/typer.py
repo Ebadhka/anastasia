@@ -517,6 +517,8 @@ class Typer:
             if gp.name not in env:
                 env[gp.name] = TypeRef(gp.name)
         self.current_return_ty = fn.return_ty
+        # B52: флаг асинхронности — await разрешён только внутри async
+        self._in_async = fn.is_async
         # Параметры мутабельны: на этом держатся канонические циклы
         # (examples/lexer.axiom), docs этого не запрещают.
         self._mut = {p.name: True for p in fn.params}
@@ -758,10 +760,12 @@ class Typer:
             self._check_unary(expr, ot)
             return ot
         if isinstance(expr, Await):
-            # Await проверяет, что выражение — асинхронное.
-            # Пока не моделируем типы асинхронности, просто проверяем inner.
+            # B52: await разрешён только внутри async-функций.
+            if not getattr(self, '_in_async', False):
+                self._error(expr.span,
+                            "await используется вне async-функции: "
+                            "пометьте функцию ключевым словом async")
             inner_t = self._check_expr(expr.inner, env)
-            # TODO: добавить проверку, что функция содержит await
             return inner_t
         if isinstance(expr, Call):
             return self._check_call(expr, env)

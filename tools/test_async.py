@@ -88,8 +88,29 @@ async func simple() -> Int
     print("✓ test_async_without_await")
 
 
+def test_await_outside_async_error():
+    """await вне async-функции даёт ошибку."""
+    src = """
+module test
+
+func compute() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return await 42
+}
+"""
+    ok, output = compile_axiom(src)
+    assert not ok, f"await вне async должен давать ошибку: {output}"
+    assert "async" in output.lower() or "await" in output.lower(), \
+        f"Ожидалось упоминание async/await: {output}"
+    print("✓ test_await_outside_async_error")
+
+
 if __name__ == "__main__":
     test_async_func()
     test_await_expr()
     test_async_without_await()
+    test_await_outside_async_error()
     print("\n✅ Все тесты асинхронности прошли!")

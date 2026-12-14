@@ -607,6 +607,13 @@ class Typer:
             if name not in self._used:
                 self._warn(span, f"привязка '{name}' не используется")
 
+    def _check_async_call(self, callee: "Function", args: list) -> None:
+        """Проверить вызов async-функции из синхронного контекста."""
+        if not getattr(self, '_in_async', False):
+            self._error(callee.span,
+                        f"async-функция '{callee.name}' не может вызываться "
+                        f"из синхронного контекста")
+
     # -- statements ----------------------------------------------------------
 
     def _check_stmt(self, stmt, env: Dict[str, TypeRef]) -> None:

@@ -1119,17 +1119,34 @@ class _BodyWalker:
         inv = self._boolean(st.invariant, sym_env)
         # Один виток от произвольного состояния, удовлетворяющего I;
         # I ∧ cond — локальные факты на время обхода тела.
-        step_env = dict(sym_env)
+        entry_ctx_facts = self.ctx.facts
+        base_facts = list(entry_ctx_facts) + [inv, cond]
+        try:
+            paths = self._walk_step_block(
+                st.body,
+                {"env": dict(sym_env), "conds": [], "assigned": set(),
+                 "declared": {}, "facts": []},
+                base_facts)
+        finally:
+            # Восстанавливаем исходный список фактов (шаги цикла вели свои).
+            self.ctx.facts = entry_ctx_facts
+        if not paths:
+            raise UnsupportedError("тело цикла без путей исполнения")
+        # Присвоенные имена объединяются по путям: после цикла они
+        # непрозрачны (значение зависит от пути). Объявленные в теле
+        # переменные наружу не выходят.
         assigned = set()
         declared = {}
-        saved = len(self.ctx.facts)
-        self.ctx.facts.extend([inv, cond])
-        try:
-            self._track_assignments(st.body, step_env, assigned, declared)
-        finally:
-            del self.ctx.facts[saved:saved + 2]
-        # I′ — формула инварианта с подстановкой выражений step_env.
-        inv_post = _subst_formula(inv, step_env)
+        for path in paths:
+            assigned |= path["assigned"]
+            for name, prev in path["declared"].items():
+                declared.setdefault(name, prev)
+        step_env = paths[0]["env"]
+        # I′ — формула инварианта с подстановкой выражений одного витка,
+        # отдельно на каждый путь исполнения (B26).
+        inv_posts = [(_subst_formula(inv, path["env"]), path["conds"],
+                      path["facts"])
+                     for path in paths]
         # После цикла: присвоенные имена становятся непрозрачными.
         # Имена уникальны для каждого цикла: иначе инварианты разных
         # циклов склеились бы на одном атоме (незвучно).
@@ -1141,6 +1158,9 @@ class _BodyWalker:
                 self.post[name] = val
         # Переменные, объявленные в теле цикла, наружу не выходят.
         for name, prev in declared.items():
+            if name in assigned:
+                # На другом пути имя было присвоено — значение непрозрачно.
+                continue
             if prev is None:
                 self.post.pop(name, None)
             else:
@@ -1153,39 +1173,93 @@ class _BodyWalker:
             "cond": cond,
             "entry_env": entry_env,
             "entry_facts": entry_facts,
-            "inv_post": inv_post,
+            "inv_posts": inv_posts,
             "exit_form": exit_form,
         })
         # Выходной факт доступен последующему коду этого пути.
         self.ctx.facts.append(exit_form)
 
-    def _track_assignments(self, stmts, env, assigned, declared) -> None:
-        """Присвоения в env; If/For/вложенный While/Return — ошибка."""
+    def _walk_step_block(self, stmts, path, base_facts):
+        """Развернуть один виток тела цикла в пути исполнения (B26).
+
+        Путь — dict:
+            {"env": значения имён, "conds": условия ветвей этого пути,
+             "assigned": присвоенные имена, "declared": объявленные в теле,
+             "facts": факты вызовов, случившихся на этом пути}.
+
+        `If` разветвляет путь: в then добавляется cond, в else — ¬cond.
+        Факты каждого пути — `base_facts + conds + facts`, поэтому
+        обязательства вызовов и сохранность инварианта видят условие и
+        индуктивные допущения своей ветви.
+        """
+        paths = [path]
         for st in stmts:
-            if isinstance(st, Let):
-                if st.name not in declared:
-                    declared[st.name] = env.get(st.name)
-                env[st.name] = self._scalar_in(st.value, env)
-            elif isinstance(st, Assign):
-                assigned.add(st.name)
-                env[st.name] = self._scalar_in(st.value, env)
-            elif isinstance(st, While):
-                raise UnsupportedError("вложенные циклы не верифицируются")
-            elif isinstance(st, If):
-                raise UnsupportedError("ветвления не верифицируются")
-            elif isinstance(st, For):
-                raise UnsupportedError("for не верифицируется")
-            elif isinstance(st, Return):
-                raise UnsupportedError(
-                    "return внутри цикла не верифицируется")
-            elif isinstance(st, FieldAssign):
-                raise UnsupportedError(
-                    "присваивание полю в цикле не верифицируется")
-            elif isinstance(st, ExprStmt):
-                self._walk_calls(st.expr, env)
-            else:
-                raise UnsupportedError(
-                    f"конструкция не верифицируется: {type(st).__name__}")
+            new_paths = []
+            for p in paths:
+                new_paths.extend(
+                    self._walk_step_stmt(st, p, base_facts))
+            paths = new_paths
+            if len(paths) > self.max_paths:
+                raise UnsupportedError("слишком много ветвей исполнения")
+        return paths
+
+    def _walk_step_stmt(self, st, path, base_facts):
+        env = path["env"]
+        self.ctx.facts = base_facts + path["conds"] + path["facts"]
+        before = len(self.ctx.facts)
+
+        def keep_path_facts():
+            path["facts"].extend(self.ctx.facts[before:])
+
+        if isinstance(st, Let):
+            if st.name not in path["declared"]:
+                path["declared"][st.name] = env.get(st.name)
+            env[st.name] = self._scalar_in(st.value, env)
+            keep_path_facts()
+            return [path]
+        if isinstance(st, Assign):
+            path["assigned"].add(st.name)
+            env[st.name] = self._scalar_in(st.value, env)
+            keep_path_facts()
+            return [path]
+        if isinstance(st, If):
+            cond = self._boolean(st.cond, env)
+            # Факты вызовов в условии верны на обоих путях.
+            cond_facts = self.ctx.facts[before:]
+            then_path = {
+                "env": dict(env),
+                "conds": path["conds"] + [cond],
+                "assigned": set(path["assigned"]),
+                "declared": dict(path["declared"]),
+                "facts": path["facts"] + cond_facts,
+            }
+            else_path = {
+                "env": dict(env),
+                "conds": path["conds"] + [negate(cond)],
+                "assigned": set(path["assigned"]),
+                "declared": dict(path["declared"]),
+                "facts": path["facts"] + cond_facts,
+            }
+            return (self._walk_step_block(
+                        st.then_branch, then_path, base_facts)
+                    + self._walk_step_block(
+                        st.else_branch, else_path, base_facts))
+        if isinstance(st, While):
+            raise UnsupportedError("вложенные циклы не верифицируются")
+        if isinstance(st, For):
+            raise UnsupportedError("for не верифицируется")
+        if isinstance(st, Return):
+            raise UnsupportedError(
+                "return внутри цикла не верифицируется")
+        if isinstance(st, FieldAssign):
+            raise UnsupportedError(
+                "присваивание полю в цикле не верифицируется")
+        if isinstance(st, ExprStmt):
+            self._walk_calls(st.expr, env)
+            keep_path_facts()
+            return [path]
+        raise UnsupportedError(
+            f"конструкция не верифицируется: {type(st).__name__}")
 
     # --- формулы ----------------------------------------------------------
 
@@ -1296,10 +1370,14 @@ def verify_function(module, fn) -> ProofResult:
             if not prove(entry_facts, entry):
                 return ProofResult(
                     name, False, "инициализация инварианта не доказана", span)
-            if not prove(entry_facts + [inv["inv"], inv["cond"]],
-                         inv["inv_post"]):
-                return ProofResult(
-                    name, False, "сохранность инварианта не доказана", span)
+            # Сохранность — отдельная цель на каждый путь витка (B26):
+            # условия ветвей и факты вызовов этого пути входят в гипотезы.
+            for inv_post, path_conds, path_facts in inv["inv_posts"]:
+                if not prove(entry_facts + [inv["inv"], inv["cond"]]
+                             + path_conds + path_facts, inv_post):
+                    return ProofResult(
+                        name, False, "сохранность инварианта не доказана",
+                        span)
         # Цели ensures — по каждому пути исполнения. Вычисляем все цели
         # до проверки обязательств: вызовы внутри ensures регистрируют
         # обязательства (их requires нельзя пропустить — иначе незвучно).

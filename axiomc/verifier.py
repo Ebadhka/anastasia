@@ -1235,7 +1235,7 @@ class _BodyWalker:
     def _eval_expr_paths_inner(self, expr, env, facts):
         if not isinstance(expr, MatchExpr):
             self.ctx.facts = list(facts)
-            val = _Lin(env, self.params, self.ctx).value(expr)
+            val = _Lin(env, self.params, self.ctx, self.types).value(expr)
             return [(val, env, list(self.ctx.facts))]
         results = []
         for arm_env, arm_facts, body in self._match_arms(expr, env, facts):

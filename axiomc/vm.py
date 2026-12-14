@@ -676,12 +676,73 @@ class VM:
         if method == "get":
             if isinstance(base, dict):
                 return base.get(args[0])
-            raise AxiomError("get не для записи")
+            # Для списка — с проверкой границ, возвращает Option
+            if isinstance(base, list):
+                idx = args[0]
+                if 0 <= idx < len(base):
+                    return Opt(base[idx])
+                return Opt(None)
+            raise AxiomError("get не для записи или списка")
         if method == "to_str":
             # Int -> текстовое представление (bool исключён: это отдельный тип)
             if isinstance(base, int) and not isinstance(base, bool):
                 return str(base)
             raise AxiomError(f"to_str не для {type(base).__name__}")
+        # Методы Option<T>
+        if isinstance(base, Opt):
+            if method == "unwrap":
+                if base.inner is not None:
+                    return base.inner
+                raise AxiomError("unwrap на None")
+            if method == "unwrap_or":
+                if base.inner is not None:
+                    return base.inner
+                return args[0]
+            if method == "map":
+                # func: fn(T) -> U
+                if base.inner is not None:
+                    return Opt(args[0](base.inner))
+                return Opt(None)
+            if method == "and_then":
+                # func: fn(T) -> Option<U>
+                if base.inner is not None:
+                    return args[0](base.inner)
+                return Opt(None)
+            if method == "filter":
+                # pred: fn(T) -> Bool
+                if base.inner is not None and args[0](base.inner):
+                    return base
+                return Opt(None)
+        # Методы Result<T, E>
+        if isinstance(base, Res):
+            if method == "unwrap":
+                if base.kind == "Ok":
+                    return base.val
+                raise AxiomError(f"unwrap на Err({base.val})")
+            if method == "unwrap_or":
+                if base.kind == "Ok":
+                    return base.val
+                return args[0]
+            if method == "unwrap_or_else":
+                # func: fn(E) -> T
+                if base.kind == "Ok":
+                    return base.val
+                return args[0](base.val)
+            if method == "map":
+                # func: fn(T) -> U
+                if base.kind == "Ok":
+                    return Res("Ok", args[0](base.val))
+                return base
+            if method == "map_err":
+                # func: fn(E) -> F
+                if base.kind == "Err":
+                    return Res("Err", args[0](base.val))
+                return base
+            if method == "and_then":
+                # func: fn(T) -> Result<U, E>
+                if base.kind == "Ok":
+                    return args[0](base.val)
+                return base
         raise AxiomError(f"неизвестный метод: {method}")
 
     def eval_field(self, expr: FieldAccess, env: Env) -> Any:

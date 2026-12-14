@@ -1649,9 +1649,14 @@ class _BodyWalker:
         Без явного инварианта берётся авто-инвариант `i >= a` (звук:
         старт `i = a`, шаг +1 его сохраняет).
         """
-        if not isinstance(st.iterable, Range):
-            raise UnsupportedError(
-                "for по не-диапазону не верифицируется")
+        if isinstance(st.iterable, Range):
+            self._walk_for_range(st)
+        else:
+            # B32.2: for x in xs — обход по индексам.
+            self._walk_for_vec(st)
+
+    def _walk_for_range(self, st) -> None:
+        """Диапазонный for: `for i in a..b`."""
         lin = _Lin(self.post, self.params, self.ctx)
         start = lin.lin(st.iterable.start)
         end = lin.lin(st.iterable.end)
@@ -1690,6 +1695,64 @@ class _BodyWalker:
             for name in (start_name, end_name, st.var):
                 self.post.pop(name, None)
                 self.types.pop(name, None)
+            if saved_val is not missing:
+                self.post[st.var] = saved_val
+            if saved_ty is not missing:
+                self.types[st.var] = saved_ty
+
+    def _walk_for_vec(self, st) -> None:
+        """`for x in xs { body }` → обход по индексам (B32.2).
+
+        Десугаринг:
+            i := 0
+            while i < len(xs) invariant 0 <= i <= len(xs) {
+                // x — символ element xs[i] (атом, не вычисляемый)
+                body
+                i := i + 1
+            }
+            // на выходе: i = len(xs)
+
+        Индекс `i` — служебная переменная цикла; `x` — переменная тела,
+        которая интерпретируется как элемент вектора при использовании.
+        Для упрощения пока используем непрозрачный атом для `x`.
+        """
+        # Получаем значение вектора.
+        vec_val = self._value(st.iterable)
+        if not isinstance(vec_val, _Vec):
+            raise UnsupportedError("for по не-вектору не верифицируется")
+
+        self.for_count += 1
+        tag = self.for_count
+        idx_name = f"for${tag}$i"
+        len_name = f"for${tag}$len"
+        vec_len = vec_val.length
+
+        missing = object()
+        saved_val = self.post.get(st.var, missing)
+        saved_ty = self.types.get(st.var, missing)
+
+        # Инициализация: i := 0.
+        self.post[idx_name] = Lin.const(0)
+        self.post[len_name] = vec_len
+        # x — непрозрачный атом (элемент вектора, не вычисляемый явно).
+        x_atom = Lin.var(f"elem${vec_val.ref}$?")
+        self.post[st.var] = x_atom
+        self.types[st.var] = st.var_ty
+
+        # Условие: i < len.
+        cond = BinOp("<", Name(idx_name), Name(len_name))
+
+        # Авто-инвариант: i >= 0 (старт i=0, шаг +1 сохраняет).
+        invariant = BinOp(">=", Name(idx_name), Literal(0))
+
+        # Тело: body; i := i + 1.
+        step = Assign(idx_name, BinOp("+", Name(idx_name), Literal(1)))
+        full_body = list(st.body) + [step]
+
+        try:
+            self._walk_while(While(cond, invariant, full_body))
+        finally:
+            # Восстанавливаем переменную цикла.
             if saved_val is not missing:
                 self.post[st.var] = saved_val
             if saved_ty is not missing:

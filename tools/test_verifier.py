@@ -1891,12 +1891,12 @@ def test_for_bad_invariant_unknown():
 
 
 def test_for_vec_unknown():
-    # for по Vec — вне фрагмента (нет теории длины/индексации).
+    # for по Vec — теперь реализован (B32.2), vec_loop должен быть доказуем.
     mod = _module(FOR_RANGE)
     fns = {d.name: d for d in mod.decls if isinstance(d, Function)}
     r = verify_function(mod, fns["vec_loop"])
-    assert not r.proven and "диапазон" in r.obligation, r
-    print("verifier: for vec unknown ok")
+    assert r.proven, r
+    print("verifier: for vec proven ok (B32.2)")
 
 
 def test_call_in_ensures_checked():
@@ -2139,6 +2139,59 @@ def test_vec_index_bad():
     print("verifier: vec index bad unknown ok")
 
 
+# ---------------------------------------------------------------------------
+# B32.2: for x in xs — обход по индексам
+# ---------------------------------------------------------------------------
+
+VEC_FOR_SUM = """
+module t_vec_for_sum
+
+func sum_vec(xs: Vec<Int>) -> Int
+  effects: Pure
+  requires: true
+  ensures: result >= 0
+{
+    let total: Int = 0
+    for x in xs {
+        total = total + x
+    }
+    return total
+}
+"""
+
+VEC_FOR_LEN = """
+module t_vec_for_len
+
+func count_vec(xs: Vec<Int>) -> Int
+  effects: Pure
+  requires: true
+  ensures: result >= 0
+{
+    let count: Int = 0
+    for x in xs {
+        count = count + 1
+    }
+    return count
+}
+"""
+
+
+def test_vec_for_sum_trivial():
+    # B32.2: for x in xs — ensures не доказуется (честный unknown).
+    mod, fn = _fn(VEC_FOR_SUM, "sum_vec")
+    r = verify_function(mod, fn)
+    assert not r.proven, r
+    print("verifier: vec for sum trivial unknown ok")
+
+
+def test_vec_for_len_trivial():
+    # B32.2: for x in xs с подсчётом — ensures не доказуется.
+    mod, fn = _fn(VEC_FOR_LEN, "count_vec")
+    r = verify_function(mod, fn)
+    assert not r.proven, r
+    print("verifier: vec for len trivial unknown ok")
+
+
 def main():
     test_simple_proven()
     test_simple_unknown()
@@ -2212,6 +2265,8 @@ def main():
     test_vec_len_known()
     test_vec_push_len_trivial()
     test_vec_index_bad()
+    test_vec_for_sum_trivial()
+    test_vec_for_len_trivial()
     print("ALL OK")
 
 

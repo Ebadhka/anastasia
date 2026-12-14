@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Тесты имплементаций трейтов: базовые типы разрешены, неизвестные — нет."""
+"""Тесты имплементаций трейтов: базовые типы, неизвестные типы, конформ-чек."""
 
 import os
 import sys
@@ -61,7 +61,93 @@ impl Eq for UnknownType {
     print("✓ test_impl_on_unknown_type")
 
 
+def test_impl_missing_predicate():
+    """Реализация, пропустившая предикат трейта, даёт ошибку."""
+    src = """
+module test
+
+trait Eq {
+  predicate equals(self, other) { true }
+  predicate less(self, other) { self < other }
+}
+
+impl Eq for Int {
+  predicate equals(self, other) { self == other }
+}
+"""
+    ok, output = compile_axiom(src)
+    assert not ok, f"Пропущенный предикат должен давать ошибку: {output}"
+    assert "less" in output, f"Ожидалось упоминание предиката: {output}"
+    print("✓ test_impl_missing_predicate")
+
+
+def test_impl_extra_predicate():
+    """Реализация с предикатом вне трейта даёт ошибку."""
+    src = """
+module test
+
+trait Eq {
+  predicate equals(self, other) { true }
+}
+
+impl Eq for Int {
+  predicate equals(self, other) { self == other }
+  predicate extra(self) { self < 5 }
+}
+"""
+    ok, output = compile_axiom(src)
+    assert not ok, f"Лишний предикат должен давать ошибку: {output}"
+    assert "extra" in output, f"Ожидалось упоминание предиката: {output}"
+    print("✓ test_impl_extra_predicate")
+
+
+def test_impl_arity_mismatch():
+    """Реализация с неверной арностью предиката даёт ошибку."""
+    src = """
+module test
+
+trait Eq {
+  predicate equals(self, other) { true }
+}
+
+impl Eq for Int {
+  predicate equals(self) { self == self }
+}
+"""
+    ok, output = compile_axiom(src)
+    assert not ok, f"Неверная арность должна давать ошибку: {output}"
+    assert "арность" in output, f"Ожидалось сообщение об арности: {output}"
+    print("✓ test_impl_arity_mismatch")
+
+
+def test_impl_unknown_field():
+    """Обращение к несуществующему полю в теле предиката даёт ошибку."""
+    src = """
+module test
+
+type Money {
+  amount: Int
+}
+
+trait Eq {
+  predicate equals(self, other) { self == other }
+}
+
+impl Eq for Money {
+  predicate equals(self, other) { self.bogus == other.bogus }
+}
+"""
+    ok, output = compile_axiom(src)
+    assert not ok, f"Неизвестное поле должно давать ошибку: {output}"
+    assert "bogus" in output, f"Ожидалось упоминание поля: {output}"
+    print("✓ test_impl_unknown_field")
+
+
 if __name__ == "__main__":
     test_impl_on_base_type()
     test_impl_on_unknown_type()
+    test_impl_missing_predicate()
+    test_impl_extra_predicate()
+    test_impl_arity_mismatch()
+    test_impl_unknown_field()
     print("\n✅ Все тесты имплементаций прошли!")

@@ -250,10 +250,13 @@ class Typer:
                 if impl.trait_name not in self.traits:
                     self._error(impl.span,
                                 f"трейт '{impl.trait_name}' не определён")
+                    continue
                 if impl.type_name not in self.types and \
                         impl.type_name not in BASE_TYPE_NAMES:
                     self._error(impl.span,
                                 f"тип '{impl.type_name}' не определён")
+                    continue
+                self._check_impl(impl)
         # Проход 1.6: инварианты объявленных типов. Выражение инварианта
         # вычисляется в окружении полей самого типа: каждое поле доступно
         # под своим именем с объявленным типом.
@@ -302,6 +305,66 @@ class Typer:
                 self._error(fn.span,
                             f"неизвестный эффект '{name}' в объявлении "
                             f"функции '{fn.name}'")
+
+    def _check_impl(self, impl: "TraitImpl") -> None:
+        """Проверить реализацию трейта для типа (`impl Trait for Type`).
+
+        Полный конформ-чек:
+        1. Все предикаты трейта должны быть реализованы (нет пропущенных).
+        2. Нет лишних предикатов, которых нет в трейте.
+        3. Арность и тела предикатов корректны.
+        """
+        trait = self.traits.get(impl.trait_name)
+        if trait is None:
+            # Уже проверено в pass 1.5; если не было, сообщаем.
+            self._error(impl.span,
+                        f"трейт '{impl.trait_name}' не определён")
+            return
+
+        # Все предикаты трейта должны быть реализованы.
+        for pred_name, _params, _body in trait.predicates:
+            if not any(p[0] == pred_name for p in impl.impls):
+                self._error(
+                    impl.span,
+                    f"реализация трейта '{impl.trait_name}' для типа "
+                    f"'{impl.type_name}': пропущен предикат '{pred_name}'")
+
+        # Не должно быть лишних предикатов (не определённых в трейте).
+        trait_pred_names = {p[0] for p in trait.predicates}
+        for pred_name, _params, _body in impl.impls:
+            if pred_name not in trait_pred_names:
+                self._error(
+                    impl.span,
+                    f"реализация трейта '{impl.trait_name}' для типа "
+                    f"'{impl.type_name}': предикат '{pred_name}' не "
+                    f"определён в трейте")
+
+        # Проверить арность и тела предикатов.
+        for pred_name, impl_params, impl_body in impl.impls:
+            trait_pred = None
+            for t_name, t_params, _t_body in trait.predicates:
+                if t_name == pred_name:
+                    trait_pred = (t_name, t_params, _t_body)
+                    break
+            if trait_pred is None:
+                continue  # Уже сообщено выше.
+
+            if len(impl_params) != len(trait_pred[1]):
+                self._error(
+                    impl.span,
+                    f"предикат '{pred_name}': арность {len(impl_params)}, "
+                    f"ожидалось {len(trait_pred[1])}")
+                continue
+
+            # Связать параметры impl с типами.
+            param_env: Dict[str, TypeRef] = {}
+            for i, impl_p in enumerate(impl_params):
+                if impl_p == "self" and i == 0:
+                    param_env[impl_p] = TypeRef(impl.type_name)
+                else:
+                    param_env[impl_p] = TypeRef("Int")
+
+            self._check_expr(impl_body, param_env)
 
     def _check_section_presence(self, fn: "Function") -> None:
         """Секции сигнатуры обязательны (docs/02-syntax.md §5).

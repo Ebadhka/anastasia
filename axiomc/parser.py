@@ -172,7 +172,12 @@ class Parser:
                     parts.append(self.next().text)
                 effects = ", ".join(parts)
             elif kw == "measure":
-                measure = self.parse_expr()
+                # B24: кортеж компонент через запятую; порядок компонент —
+                # лексикографический (m1 приоритетнее m2 и т.д.).
+                measure = [self.parse_expr()]
+                while self.at("PUNCT", ","):
+                    self.next()
+                    measure.append(self.parse_expr())
             else:
                 preds = self.parse_predicate_block()
                 if kw == "requires":

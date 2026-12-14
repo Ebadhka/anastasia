@@ -404,20 +404,24 @@ def _recursion_partners(module, name) -> set:
 def _measure_renaming_equiv(m1, params1, m2, params2):
     """Совпадают ли меры двух функций с точностью до переименования параметров?
 
-    Мера — выражение над параметрами соответствующей функции; совпадение
-    означает, что существует биекция между множествами имён параметров,
-    делающая выражения структурно равными после переименования. Число
-    параметров мало — перебираем все биекции (перестановки).
+    Мера (B24) — список компонент над параметрами соответствующей функции;
+    совпадение означает, что длины одинаковы и существует биекция между
+    множествами имён параметров, делающая каждую пару компонент структурно
+    равной после переименования. Число параметров мало — перебираем все
+    биекции (перестановки).
     """
     if m1 is None or m2 is None:
         return m1 is m2
+    if len(m1) != len(m2):
+        return False
     names1 = [p.name for p in params1]
     names2 = [p.name for p in params2]
     if len(names1) != len(names2):
         return False
     for perm in permutations(names2):
         mapping = dict(zip(names1, perm))
-        if _exprs_renaming_equiv(m1, m2, mapping):
+        if all(_exprs_renaming_equiv(c1, c2, mapping)
+               for c1, c2 in zip(m1, m2)):
             return True
     return False
 
@@ -513,9 +517,10 @@ class _CallContext:
         self.tainted = set()                  # ref записей, изменённых вызовом
         self.div_cache = {}                   # ключ (числитель, k) -> (q, axiom)
         self.mod_cache = {}                   # ключ -> аксиома диапазона остатка
-        # Индукция (B21/B22): имена функций индуктивной группы (SCC графа вызовов
-        # с общей measure), мера и пред-состояние параметров.
-        # Заполняется только для индуктивно проверяемой функции; иначе None.
+        # Индукция (B21/B22/B24): имена функций индуктивной группы (SCC графа
+        # вызовов с общей measure), меры (кортеж компонент, B24) и пред-состояние
+        # параметров. Заполняется только для индуктивно проверяемой функции;
+        # иначе None.
         self.inductive_group: set = None
         self.inductive_measure = None
         self.inductive_params = {}
@@ -815,21 +820,33 @@ class _Lin:
                      and name in ctx.inductive_group
                      and ctx.inductive_measure is not None)
         if inductive:
-            # B23: убывание сравнивает собственную меру вызываемой функции
-            # (на аргументах вызова) с мерой кадра (на параметрах кадра);
-            # для группы с общей мерой (с точностью до переименования
-            # параметров) это одно и то же количество.
+            # B23/B24: убывание сравнивает меру вызываемой функции (на
+            # аргументах вызова) с мерой кадра (на параметрах кадра); для
+            # группы с общей мерой (с точностью до переименования параметров)
+            # это одно и то же количество. Мера — кортеж компонент, порядок
+            # лексикографический (B24):
+            #   m(a) < m(p)  ⇔  m₁(a)<m₁(p) ∨ (m₁(a)=m₁(p) ∧ m₂(a)<m₂(p)) ∨ …
             callee_measure = contract.get("measure")
             if callee_measure is None:
                 raise UnsupportedError(
                     f"рамка индукции: у вызываемой функции {name!r} нет меры")
+            frame_measure = ctx.inductive_measure
+            if len(callee_measure) != len(frame_measure):
+                raise UnsupportedError(
+                    f"рамка индукции: у {name!r} мера другой длины")
             callee_lin = _Lin(pre_env, pre_env, ctx)
             frame_lin = _Lin(ctx.inductive_params, ctx.inductive_params, ctx)
-            goal = cmp_formula(
-                "<",
-                callee_lin.lin(callee_measure),          # m_callee(a) — при аргументах вызова
-                frame_lin.lin(ctx.inductive_measure),    # m_кадра(p) — при параметрах кадра
-            )
+            callee_comps = [callee_lin.lin(c) for c in callee_measure]
+            frame_comps = [frame_lin.lin(c) for c in frame_measure]
+            disjuncts = []
+            eqs = []
+            for mc, mf in zip(callee_comps, frame_comps):
+                lt = cmp_formula("<", mc, mf)     # m_i(a) < m_i(p)
+                disjuncts.append(
+                    Formula("and", eqs + [lt]) if eqs else lt)
+                eqs.append(cmp_formula("==", mc, mf))
+            goal = (disjuncts[0] if len(disjuncts) == 1
+                    else Formula("or", disjuncts))
             ctx.obligations.append(
                 (list(ctx.facts), goal, f"вызов {name}(): убывание меры"))
         ctx.expanding.add(name)
@@ -1208,17 +1225,18 @@ def obligation_of(fn, module=None) -> dict:
     ctx = _CallContext(contracts, structs)
     ctx.facts = list(hyps)
     if inductive:
-        # Рамка индукции (B21/B22): measure-аннотация и цель
-        # неотрицательности — отдельная FM-цель среди обязательств.
-        # Рамка действует для всей группы: вызовы внутри SCC законны
-        # при убывающей общей мере.
+        # Рамка индукции (B21/B22/B24): measure-аннотация и цель
+        # неотрицательности каждой компоненты — отдельные FM-цели среди
+        # обязательств. Рамка действует для всей группы: вызовы внутри SCC
+        # законны при лексикографически убывающей общей мере.
         ctx.inductive_group = group
         ctx.inductive_measure = measure
         ctx.inductive_params = params
         parser = _Lin(params, params, ctx)
-        goal = cmp_formula(">=", parser.lin(measure), Lin.const(0))
-        ctx.obligations.append(
-            (list(hyps), goal, "неотрицательность меры"))
+        for comp in measure:
+            goal = cmp_formula(">=", parser.lin(comp), Lin.const(0))
+            ctx.obligations.append(
+                (list(hyps), goal, "неотрицательность меры"))
     walker = _BodyWalker(params, ctx)
     walker.walk(fn.body)
     return {"hyps": hyps, "walker": walker, "fn": fn, "ctx": ctx}

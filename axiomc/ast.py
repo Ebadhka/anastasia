@@ -308,7 +308,9 @@ class Function:
     effects: Optional[str] = None        # "Pure" / "IO" / ...
     requires: List[Expr] = field(default_factory=list)
     ensures: List[Expr] = field(default_factory=list)
-    measure: Optional[Expr] = None       # убывающая мера рекурсии (B21)
+    # Убывающая мера рекурсии (B21/B24): кортеж компонент, порядок —
+    # лексикографический. Одна компонента — прежняя скалярная мера.
+    measure: Optional[List[Expr]] = None
     body: List[object] = field(default_factory=list)
     span: tuple = ()                     # (line, col) — для диагностики
 

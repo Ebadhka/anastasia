@@ -1,9 +1,0 @@
-module test
-
-trait Eq {
-  predicate equals(self, other) { true }
-}
-
-impl Eq for Int {
-  predicate equals(self) { self == self }
-}

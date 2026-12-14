@@ -433,6 +433,24 @@ def _module_structs(module) -> dict:
     return structs
 
 
+def _trait_predicates(module) -> dict:
+    """name -> список предикатов из трейтов модуля."""
+    from .ast import TraitDecl
+    preds = {}
+    if module is None:
+        return preds
+    for decl in module.decls:
+        if isinstance(decl, TraitDecl):
+            # Собираем предикаты и инвариант трейта
+            trait_preds = []
+            if decl.invariant is not None:
+                trait_preds.append(("invariant", decl.invariant))
+            for pred_name, pred_params, pred_body in decl.predicates:
+                trait_preds.append((pred_name, pred_body))
+            preds[decl.name] = trait_preds
+    return preds
+
+
 def _module_enums(module) -> dict:
     """name -> EnumDecl по всем перечислениям модуля (B27)."""
     enums = {}
@@ -2113,6 +2131,8 @@ def obligation_of(fn, module=None) -> dict:
     contracts = _module_contracts(module)
     structs = _module_structs(module)
     enums = _module_enums(module)
+    # B37: предикаты из трейтов — как гипотезы для верификатора
+    trait_preds = _trait_predicates(module)
     params = _bind_params(fn, structs)
     # Вызовы в requires самой функции — вне фрагмента (пустые контракты),
     # но типы записей для доступа к полям доступны.
@@ -2132,6 +2152,20 @@ def obligation_of(fn, module=None) -> dict:
             continue
     # Аксиомы деления/остатка, встреченных в requires/инвариантах параметров.
     hyps.extend(req_ctx.facts)
+    # B37: предикаты из трейтов — добавляем инварианты типов с трейтами
+    for p in fn.params:
+        type_name = getattr(p.ty, "name", None)
+        if type_name is None or type_name not in trait_preds:
+            continue
+        decl = structs.get(type_name)
+        if decl is None:
+            continue
+        env = params[p.name].fields
+        for pred_name, pred_body in trait_preds[type_name]:
+            try:
+                hyps.append(_Bool(_Lin(env, env, req_ctx)).boolean(pred_body))
+            except UnsupportedError:
+                continue
     ctx = _CallContext(contracts, structs, enums)
     ctx.facts = list(hyps)
     if inductive:

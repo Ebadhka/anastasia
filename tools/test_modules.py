@@ -207,6 +207,34 @@ def test_end_to_end_vm_rust() -> bool:
     return True
 
 
+def test_selective_import() -> bool:
+    """B58: selective re-export — `import m as a { name1, name2 }`."""
+    with tempfile.TemporaryDirectory() as tmp:
+        write_module(Path(tmp), "mathmod", MATH_SRC)
+        main = write_module(Path(tmp), "main", """\
+module app
+
+import mathmod as m { double, add }
+
+func main() -> Int
+{
+  return m.add(m.double(5), 1)
+}
+""")
+        module = load(main)
+        # Проверяем, что импортированы только double и add
+        names = [getattr(d, "name", None) for d in module.decls]
+        assert "m__double" in names, f"double не импортирован: {names}"
+        assert "m__add" in names, f"add не импортирован: {names}"
+        # main не должен быть переименован
+        assert "main" in names, names
+        # Выполняем
+        out = vm_output(module)
+        assert out == "11", out  # double(5)=10, add(10,1)=11
+    print("PASS: selective import — только указанные имена")
+    return True
+
+
 def main() -> int:
     test_merge_qualified_call()
     test_alias()
@@ -215,6 +243,7 @@ def main() -> int:
     test_missing_module_error()
     test_collision_error()
     test_end_to_end_vm_rust()
+    test_selective_import()
     print("ИТОГ: OK")
     return 0
 

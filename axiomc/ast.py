@@ -70,6 +70,10 @@ class Expr:
 class Import:
     module: str
     alias: Optional[str] = None
+    # B58: selective re-export — список имён для импорта
+    # `import m as a { double, add }` -> names=["double", "add"]
+    # None — обычный import (все объявления)
+    names: Optional[List[str]] = None
     span: tuple = ()  # (line, col) — позиция токена имени модуля
 
 

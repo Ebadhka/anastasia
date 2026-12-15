@@ -110,6 +110,15 @@ class _Loader:
                     f"import cycle: '{decl.module}' already being loaded",
                     decl.span[0], decl.span[1])
             child = self._load_file(child_path, stack + (path,))
+            # B58: selective re-export — если задан список имён,
+            # импортируем только указанные объявления.
+            if decl.names is not None:
+                allowed = set(decl.names)
+                # Имена должны быть без префикса (как в исходном модуле)
+                child.decls = [
+                    d for d in child.decls
+                    if getattr(d, "name", None) in allowed
+                ]
             _prefix_module(child.decls, prefix)
             prefixes.append(prefix)
             merged.decls.extend(child.decls)

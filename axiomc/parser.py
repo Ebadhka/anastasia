@@ -98,6 +98,11 @@ class Parser:
                     raise ParseError(
                         f"ожидалось имя модуля, получено {mod_tok.text!r}",
                         mod_tok.line, mod_tok.col)
+                # B58: alias + selective import:
+                #   import m                       -> alias=None, names=None
+                #   import m as a                  -> alias='a', names=None
+                #   import m as a { double, add }  -> alias='a', names=[...]
+                #   import m { double }            -> alias=None, names=[...]
                 alias = None
                 if self.at_kw("as"):
                     self.next()
@@ -107,7 +112,21 @@ class Parser:
                             f"ожидался псевдоним после 'as', получено {alias_tok.text!r}",
                             alias_tok.line, alias_tok.col)
                     alias = alias_tok.text
-                decls.append(Import(mod_tok.text, alias,
+                names = None
+                if self.at("PUNCT", "{"):
+                    self.next()
+                    names = []
+                    while not self.at("PUNCT", "}"):
+                        if names:
+                            self.expect_punct(",")
+                        name_tok = self.next()
+                        if name_tok.kind != "NAME":
+                            raise ParseError(
+                                f"ожидалось имя, получено {name_tok.text!r}",
+                                name_tok.line, name_tok.col)
+                        names.append(name_tok.text)
+                    self.expect_punct("}")
+                decls.append(Import(mod_tok.text, alias, names,
                                     (mod_tok.line, mod_tok.col)))
             elif self.at_kw("func"):
                 decls.append(self._mark(self.parse_func(), start))

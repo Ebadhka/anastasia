@@ -142,8 +142,147 @@ func main() -> Int
         print(f"[OK] cyclic import (код {proc.returncode})")
 
 
+def test_selective_import_internal():
+    """B58: selective import + внутренняя ссылка на дропнутую функцию.
+
+    `import m { double }` при том, что `main` вызывает `m.triple`:
+    должна быть ошибка (triple не импортирован).
+    """
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        mathmod = tmp / "mathmod.axiom"
+        mathmod.write_text("""
+module mathmod
+
+func double(x: Int) -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return x * 2
+}
+
+func triple(x: Int) -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return x * 3
+}
+""", encoding="utf-8")
+
+        bad = tmp / "bad.axiom"
+        bad.write_text("""
+module app
+
+import mathmod { double }
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return double(triple(2))
+}
+""", encoding="utf-8")
+
+        env = os.environ.copy()
+        env["PYTHONPATH"] = str(ROOT)
+        proc = subprocess.run(
+            [sys.executable, "-X", "utf8", "-m", "axiomc.cli", "check",
+             str(bad)],
+            capture_output=True, text=True, encoding="utf-8",
+            cwd=str(tmp), env=env,
+        )
+        assert proc.returncode != 0, "triple должен быть недоступен"
+        print("[OK] selective import (dropped name rejected)")
+
+
+def test_selective_import():
+    """B58: selective re-export — `import m as a { name1, name2 }`.
+
+    Импортируются только указанные объявления; остальное не доступно.
+    """
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        mathmod = tmp / "mathmod.axiom"
+        mathmod.write_text("""
+module mathmod
+
+func double(x: Int) -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return x * 2
+}
+
+func triple(x: Int) -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return x * 3
+}
+""", encoding="utf-8")
+
+        app = tmp / "app.axiom"
+        app.write_text("""
+module app
+
+import mathmod as m { double }
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return m.double(21)
+}
+""", encoding="utf-8")
+
+        # Только double должен быть доступен; triple — нет.
+        env = os.environ.copy()
+        env["PYTHONPATH"] = str(ROOT)
+        proc = subprocess.run(
+            [sys.executable, "-X", "utf8", "-m", "axiomc.cli", "check",
+             str(app)],
+            capture_output=True, text=True, encoding="utf-8",
+            cwd=str(tmp), env=env,
+        )
+        assert proc.returncode == 0, f"selective import: {proc.stderr}"
+
+        # А без triple — ошибка «не найдено имя».
+        bad = tmp / "bad.axiom"
+        bad.write_text("""
+module app
+
+import mathmod as m { double }
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return m.triple(21)
+}
+""", encoding="utf-8")
+        proc_bad = subprocess.run(
+            [sys.executable, "-X", "utf8", "-m", "axiomc.cli", "check",
+             str(bad)],
+            capture_output=True, text=True, encoding="utf-8",
+            cwd=str(tmp), env=env,
+        )
+        assert proc_bad.returncode != 0, "triple должен быть недоступен"
+        print("[OK] selective import")
+
+
 if __name__ == "__main__":
     test_namespaces()
     test_reexport()
     test_cyclic_import_detection()
+    test_selective_import()
+    test_selective_import_internal()
     print("\n=== Все тесты модульной системы прошли! ===")

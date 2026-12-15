@@ -1,0 +1,147 @@
+// bench: realistic program — чистые функции, generics, контракты
+// Axiom -> Rust -> нативный бинарник
+
+module bench
+
+// Утилиты: фильтрация, свёртка (без мутации)
+func filter_positive(xs: Vec<Int>) -> Vec<Int>
+  effects: Pure
+  requires: true
+  ensures: result.len() <= xs.len()
+{
+    let mut result: Vec<Int> = []
+    for x in xs {
+        if x > 0 {
+            result.push(x)
+        }
+    }
+    return result
+}
+
+func fold_sum(xs: Vec<Int>, init: Int) -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    let mut acc = init
+    for x in xs {
+        acc = acc + x
+    }
+    return acc
+}
+
+// Математика: факториал,斐боначчи, НОД
+func fact(n: Int) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: result >= 1
+{
+    if n <= 1 {
+        return 1
+    }
+    return n * fact(n - 1)
+}
+
+func fib(n: Int) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: result >= 0
+{
+    if n <= 1 {
+        return n
+    }
+    let a = fib(n - 1)
+    let b = fib(n - 2)
+    return a + b
+}
+
+func gcd(a: Int, b: Int) -> Int
+  effects: Pure
+  requires: a >= 0 and b >= 0
+  ensures: result > 0 or (a == 0 and b == 0)
+{
+    if b == 0 {
+        return a
+    }
+    return gcd(b, a % b)
+}
+
+// Структуры данных
+struct Point {
+    x: Int
+    y: Int
+}
+
+func make_point(x: Int, y: Int) -> Point
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return Point { x: x, y: y }
+}
+
+func distance(p1: Point, p2: Point) -> Int
+  effects: Pure
+  requires: true
+  ensures: result >= 0
+{
+    let dx = p1.x - p2.x
+    let dy = p1.y - p2.y
+    let dxx = dx * dx
+    let dyy = dy * dy
+    return dxx + dyy
+}
+
+// Генераторы последовательностей
+func range(start: Int, end: Int) -> Vec<Int>
+  effects: Pure
+  requires: start <= end
+  ensures: result.len() == end - start + 1
+{
+    let mut result: Vec<Int> = []
+    for i in start..end {
+        result.push(i)
+    }
+    return result
+}
+
+// Основной вычислительный блок
+func compute_main() -> Int
+  effects: Pure
+  requires: true
+  ensures: result > 0
+{
+    // 1. Генерация последовательности
+    let nums = range(1, 100)
+    
+    // 2. Фильтрация
+    let positives = filter_positive(nums)
+    
+    // 3. Сумма
+    let sum = fold_sum(positives, 0)
+    
+    // 4. Факториал
+    let f = fact(10)
+    
+    // 5.斐боначчи
+    let fib_val = fib(15)
+    
+    // 6. НОД
+    let g = gcd(1071, 462)
+    
+    // 7. Точки
+    let p1 = make_point(3, 4)
+    let p2 = make_point(6, 8)
+    let dist = distance(p1, p2)
+    
+    // Комбинация всех результатов
+    return sum + f + fib_val + g + dist
+}
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: result > 0
+{
+    return compute_main()
+}

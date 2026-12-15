@@ -1,0 +1,48 @@
+// bench: простой вычислительный пример
+module bench
+
+func fact(n: Int) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: result >= 1
+{
+    if n <= 1 {
+        return 1
+    }
+    return n * fact(n - 1)
+}
+
+func fib(n: Int) -> Int
+  effects: Pure
+  requires: n >= 0
+  ensures: result >= 0
+{
+    if n <= 1 {
+        return n
+    }
+    let a = fib(n - 1)
+    let b = fib(n - 2)
+    return a + b
+}
+
+func gcd(a: Int, b: Int) -> Int
+  effects: Pure
+  requires: a >= 0 and b >= 0
+  ensures: result > 0 or (a == 0 and b == 0)
+{
+    if b == 0 {
+        return a
+    }
+    return gcd(b, a % b)
+}
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: result > 0
+{
+    let f = fact(10)
+    let fib_val = fib(15)
+    let g = gcd(1071, 462)
+    return f + fib_val + g
+}

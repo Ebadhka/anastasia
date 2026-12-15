@@ -165,9 +165,9 @@ def test_read_write_message():
 
 
 def test_completions():
-    """Тест автодополнения: возвращаем все идентификаторы документа."""
-    from axiomc.lsp import _collect_symbols, _make_completion_item
-    
+    """Тест автодополнения: ключевые слова + идентификаторы документа."""
+    from axiomc.lsp import _collect_symbols, _make_completion_item, _KEYWORDS
+
     test_text = """module t
 
 func helper(x: Int) -> Int
@@ -191,11 +191,15 @@ func main() -> Int
     assert "main" in symbols
     assert "x" in symbols
     assert "Int" in symbols
-    
-    item = _make_completion_item("helper", kind=1)
+
+    item = _make_completion_item("helper", kind=3)
     assert item["label"] == "helper"
-    assert item["kind"] == 1
-    
+    assert item["kind"] == 3
+
+    # Ключевые слова доступны.
+    assert "func" in _KEYWORDS
+    assert "return" in _KEYWORDS
+
     print("lsp: completions ok")
 
 

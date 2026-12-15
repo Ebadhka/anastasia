@@ -133,22 +133,57 @@ def _document_text(params: dict) -> tuple:
     return uri, text or ""
 
 
+# Ключевые слова языка Axiom для автодополнения.
+_KEYWORDS = [
+    "func", "return", "let", "var", "if", "else", "while", "invariant",
+    "for", "match", "effects", "requires", "ensures", "Pure", "IO",
+    "true", "false", "Unit", "Int", "Bool", "Decimal", "Str", "Char",
+    "Vec", "Option", "Result", "struct", "type", "enum", "trait",
+    "impl", "async", "old",
+]
+
+# LSP CompletionKind: 1=Text, 2=Method, 3=Function, 4=Field, 5=Variable,
+# 6=Class, 7=Interface, 8=Module, 9=Property, 10=Unit, 11=Value,
+# 12=Constant, 13=Struct, 14=Event, 15=Enum, 16=TypeParameter.
+_KIND_FUNCTION = 3
+_KIND_FIELD = 4
+_KIND_VARIABLE = 5
+_KIND_CLASS = 6
+_KIND_ENUM = 15
+_KIND_VALUE = 11
+
+
 def _collect_symbols(text: str):
-    """Собрать все идентификаторы и ключевые слова из текста документа."""
+    """Собрать все идентификаторы из текста документа.
+
+    Возвращает (name, kind) — kind по типу объявления: функция,
+    переменная/параметр, тип (enum/struct), поле.
+    """
     import re
-    # Идентификаторы (после func, let, и т.д.)
-    symbols = set()
-    # Простые идентификаторы
+    symbols = {}
+    # Объявления функций: `func name(`
+    for m in re.finditer(r'\bfunc\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\(', text):
+        symbols[m.group(1)] = _KIND_FUNCTION
+    # Объявления типов: `enum Name`, `struct Name`, `type Name`
+    for m in re.finditer(r'\b(?:enum|struct|type)\s+([A-Z][a-zA-Z0-9_]*)\b', text):
+        symbols[m.group(1)] = _KIND_CLASS
+    # Поля/поля записей: `Name { field:` или `field:`
+    for m in re.finditer(r'\b([a-z][a-zA-Z0-9_]*)\s*:\s*[A-Za-z]', text):
+        if m.group(1) not in symbols:
+            symbols[m.group(1)] = _KIND_VARIABLE
+    # Прочие идентификаторы — переменные
     for m in re.finditer(r'\b([a-zA-Z_][a-zA-Z0-9_]*)\b', text):
-        symbols.add(m.group(1))
+        name = m.group(1)
+        if name not in symbols:
+            symbols[name] = _KIND_VARIABLE
     return symbols
 
 
-def _make_completion_item(name: str, kind: int = 1):
+def _make_completion_item(name: str, kind: int = _KIND_FUNCTION):
     """Создать LSP CompletionItem."""
     return {
         "label": name,
-        "kind": kind,  # 1=Function, 2=Variable, 3=Field, etc.
+        "kind": kind,
         "detail": "",
         "insertText": name,
     }
@@ -185,11 +220,13 @@ def handle(message: dict, send: Send) -> bool:
         _publish(uri, text, send)
         return True
     if method == "textDocument/completion":
-        # Автодополнение: возвращаем все идентификаторы документа
+        # Автодополнение: ключевые слова + идентификаторы документа.
         uri, text = _document_text(params)
         items = []
-        for sym in _collect_symbols(text):
-            items.append(_make_completion_item(sym, kind=1))
+        for kw in _KEYWORDS:
+            items.append(_make_completion_item(kw, kind=_KIND_VALUE))
+        for name, kind in _collect_symbols(text).items():
+            items.append(_make_completion_item(name, kind=kind))
         send({
             "jsonrpc": "2.0",
             "id": msg_id,

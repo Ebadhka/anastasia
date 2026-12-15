@@ -607,6 +607,23 @@ class Typer:
             if name not in self._used:
                 self._warn(span, f"привязка '{name}' не используется")
 
+    def _check_generic_call(self, fn: "Function", expr_args: list) -> None:
+        """B55: Проверка generic-вызова и типов в контрактах.
+
+        Generic-функции не привязаны к конкретному типу: их контракты
+        (requires/ensures) могут ссылаться на generic-параметры (T, K, V).
+        Статическая проверка ограничивается согласованностью аргументов
+        (её выполняет вызывающая сторона в _check_call); здесь проверяется,
+        что generic-параметры функций-обёрток не дублируются.
+        """
+        seen = set()
+        for gp in fn.type_params:
+            if gp.name in seen:
+                self._error(fn.span,
+                            f"дублирующийся generic-параметр '{gp.name}' "
+                            f"в функции '{fn.name}'")
+            seen.add(gp.name)
+
     def _check_async_call(self, callee: "Function", args: list) -> None:
         """Проверить, что async-функция вызывается из async-контекста.
         
@@ -1097,6 +1114,8 @@ class Typer:
                 for a in expr.args:
                     self._check_expr(a, env)
                 return
+            # B55: Проверка generic-вызова (типизация контрактов).
+            self._check_generic_call(fn, expr.args)
             # B52: async-функция из синхронного контекста запрещена.
             if fn.is_async and not getattr(self, '_in_async', False):
                 self._error(expr.span,

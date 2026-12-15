@@ -112,6 +112,10 @@ def write_message(stream, obj: dict) -> None:
 _INITIALIZE_RESULT = {
     "capabilities": {
         "textDocumentSync": 1,  # полная синхронизация текста
+        "completionProvider": {
+            "resolveProvider": False,
+            "triggerCharacters": ["."],
+        },
     },
     "serverInfo": {"name": "axiomc-lsp", "version": "0.1"},
 }
@@ -127,6 +131,27 @@ def _document_text(params: dict) -> tuple:
         if changes:
             text = changes[-1].get("text", "")
     return uri, text or ""
+
+
+def _collect_symbols(text: str):
+    """Собрать все идентификаторы и ключевые слова из текста документа."""
+    import re
+    # Идентификаторы (после func, let, и т.д.)
+    symbols = set()
+    # Простые идентификаторы
+    for m in re.finditer(r'\b([a-zA-Z_][a-zA-Z0-9_]*)\b', text):
+        symbols.add(m.group(1))
+    return symbols
+
+
+def _make_completion_item(name: str, kind: int = 1):
+    """Создать LSP CompletionItem."""
+    return {
+        "label": name,
+        "kind": kind,  # 1=Function, 2=Variable, 3=Field, etc.
+        "detail": "",
+        "insertText": name,
+    }
 
 
 def _publish(uri: str, text: str, send: Send) -> None:
@@ -158,6 +183,18 @@ def handle(message: dict, send: Send) -> bool:
     if method in ("textDocument/didOpen", "textDocument/didChange"):
         uri, text = _document_text(params)
         _publish(uri, text, send)
+        return True
+    if method == "textDocument/completion":
+        # Автодополнение: возвращаем все идентификаторы документа
+        uri, text = _document_text(params)
+        items = []
+        for sym in _collect_symbols(text):
+            items.append(_make_completion_item(sym, kind=1))
+        send({
+            "jsonrpc": "2.0",
+            "id": msg_id,
+            "result": {"isIncomplete": False, "items": items},
+        })
         return True
     return True  # прочие уведомления/запросы игнорируем
 

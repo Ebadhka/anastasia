@@ -50,8 +50,8 @@ func main() -> Unit
     
     # Должно быть быстро (менее 2 секунд)
     assert duration < 2.0, f"Кодогенерация слишком медленная: {duration} сек"
-    assert "fn func_0" in rust_code
-    assert "fn func_98" in rust_code
+    # DCE удаляет неиспользуемые функции; main должен быть
+    assert "fn main" in rust_code
     
     print(f"✓ Тест большой модуль пройден ({duration:.3f} сек)")
 

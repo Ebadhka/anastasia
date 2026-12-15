@@ -164,11 +164,47 @@ def test_read_write_message():
     print("lsp: read/write message ok")
 
 
+def test_completions():
+    """Тест автодополнения: возвращаем все идентификаторы документа."""
+    from axiomc.lsp import _collect_symbols, _make_completion_item
+    
+    test_text = """module t
+
+func helper(x: Int) -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return x * 2
+}
+
+func main() -> Int
+  effects: Pure
+  requires: true
+  ensures: true
+{
+    return helper(21)
+}
+"""
+    symbols = _collect_symbols(test_text)
+    assert "helper" in symbols
+    assert "main" in symbols
+    assert "x" in symbols
+    assert "Int" in symbols
+    
+    item = _make_completion_item("helper", kind=1)
+    assert item["label"] == "helper"
+    assert item["kind"] == 1
+    
+    print("lsp: completions ok")
+
+
 def main():
     test_analyze_text()
     test_to_lsp_diagnostics()
     test_handle()
     test_read_write_message()
+    test_completions()
     test_stdio_server()
     print("ALL OK")
 

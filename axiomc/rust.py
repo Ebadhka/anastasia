@@ -40,6 +40,73 @@ from .ast import (
 
 
 # ---------------------------------------------------------------------------
+# B59: DCE — обход AST для сбора достижимых функций
+# ---------------------------------------------------------------------------
+
+def _iter_calls(expr):
+    """Рекурсивный обход выражения: все имена функций-каallee."""
+    if isinstance(expr, Call):
+        callee = expr.callee
+        if isinstance(callee, Name):
+            yield callee.name
+        yield from _iter_calls(callee)
+        for a in expr.args:
+            yield from _iter_calls(a)
+    elif isinstance(expr, BinOp):
+        yield from _iter_calls(expr.left)
+        yield from _iter_calls(expr.right)
+    elif isinstance(expr, UnaryOp):
+        yield from _iter_calls(expr.operand)
+    elif isinstance(expr, Paren):
+        yield from _iter_calls(expr.inner)
+    elif isinstance(expr, FieldAccess):
+        yield from _iter_calls(expr.obj)
+    elif isinstance(expr, Index):
+        yield from _iter_calls(expr.obj)
+        yield from _iter_calls(expr.index)
+    elif isinstance(expr, VecLit):
+        for el in expr.items:
+            yield from _iter_calls(el)
+    elif isinstance(expr, StructLit):
+        for _, val in expr.fields:
+            yield from _iter_calls(val)
+    elif isinstance(expr, MatchExpr):
+        yield from _iter_calls(expr.subject)
+        for _, arm_body in expr.arms:
+            if arm_body:
+                yield from _iter_calls(arm_body)
+
+
+def _walk_stmt(stmt):
+    """Обход statement: yield все выражения, в которых могут быть вызовы."""
+    if isinstance(stmt, Let):
+        yield stmt.value
+    elif isinstance(stmt, Assign):
+        yield stmt.value
+    elif isinstance(stmt, Return):
+        if stmt.value:
+            yield stmt.value
+    elif isinstance(stmt, ExprStmt):
+        yield stmt.expr
+    elif isinstance(stmt, If):
+        yield stmt.cond
+        for s in stmt.then_branch:
+            yield from _walk_stmt(s)
+        for s in stmt.else_branch:
+            yield from _walk_stmt(s)
+    elif isinstance(stmt, While):
+        yield stmt.cond
+        for s in stmt.body:
+            yield from _walk_stmt(s)
+    elif isinstance(stmt, For):
+        yield stmt.iterable
+        for s in stmt.body:
+            yield from _walk_stmt(s)
+    elif isinstance(stmt, FieldAssign):
+        yield stmt.value
+
+
+# ---------------------------------------------------------------------------
 # Функции поддержки встроенных сущностей (семантика рантайма Axiom)
 # ---------------------------------------------------------------------------
 # Эмиттер вставляет только те шимы, которые действительно используются.
@@ -317,6 +384,37 @@ class RustEmitter:
             self.line("}")
 
     # ---------------------------------------------------------------- program
+
+
+    @staticmethod
+    def _reachable_functions(module, entry: str):
+        """B59: DCE — возвращаем множество имён функций, достижимых из входа.
+
+        Неиспользуемые функции не эмитим в Rust-код: чистый вывод проще
+        читать и ревьюить.
+        """
+        funcs = {d.name for d in module.decls if isinstance(d, Function)}
+        # Функции без параметров могут быть точками входа — не удаляем.
+        reachable = set()
+        queue = [entry] if entry in funcs else []
+        if not queue:
+            queue = [d.name for d in module.decls
+                     if isinstance(d, Function) and not d.params]
+        while queue:
+            name = queue.pop()
+            if name in reachable or name not in funcs:
+                continue
+            reachable.add(name)
+            fn = next(d for d in module.decls
+                      if isinstance(d, Function) and d.name == name)
+            for stmt in fn.body:
+                # Собираем вызовы из любого выражения в теле.
+                for expr in _walk_stmt(stmt):
+                    for callee_name in _iter_calls(expr):
+                        if callee_name in funcs:
+                            queue.append(callee_name)
+        return reachable
+
     def emit_module(self, module, entry: str = "main") -> str:
         self.line("// Сгенерировано компилятором Axiom. Не редактировать вручную.")
         self.line("// Эмиттер всегда скобкизует выражения полностью; предупреждения")
@@ -368,8 +466,10 @@ class RustEmitter:
         for name in sorted(_collect_used_builtins(module, frozenset(_SHIMS))):
             self.line(_SHIMS[name])
             self.out.append("")
+        # B59: DCE — эмитим только достижимые из входа функции.
+        reachable = self._reachable_functions(module, entry)
         for fn in funcs:
-            if fn is entry_fn:
+            if fn is entry_fn or fn.name not in reachable:
                 continue
             self.emit_function(fn)
             self.out.append("")

@@ -1,6 +1,6 @@
-"""Трансляция ядра Axiom в Rust.
+"""Трансляция ядра Anastasia в Rust.
 
-Цель — доказать бэкенд-стратегию: программа на Axiom компилируется в
+Цель — доказать бэкенд-стратегию: программа на Anastasia компилируется в
 идиоматичный, безопасный Rust. Покрываемое подмножество:
 
   • типы: Int -> i64, Bool -> bool, Decimal -> f64, Str -> String,
@@ -107,11 +107,11 @@ def _walk_stmt(stmt):
 
 
 # ---------------------------------------------------------------------------
-# Функции поддержки встроенных сущностей (семантика рантайма Axiom)
+# Функции поддержки встроенных сущностей (семантика рантайма Anastasia)
 # ---------------------------------------------------------------------------
 # Эмиттер вставляет только те шимы, которые действительно используются.
 _SHIM_OR = """fn ord(s: &str) -> i64 {
-    // Упрощение: для пустой строки возвращаем 0 (рантайм Axiom дал бы ошибку).
+    // Упрощение: для пустой строки возвращаем 0 (рантайм Anastasia дал бы ошибку).
     s.chars().next().map(|c| c as i64).unwrap_or(0)
 }"""
 
@@ -125,7 +125,7 @@ _SHIM_CHR = """fn chr(code: i64) -> String {
 }"""
 
 _SHIM_CHAR_AT = """fn char_at(s: &str, i: i64) -> String {
-    // Контракт Axiom: за пределами строки возвращается NUL-символ.
+    // Контракт Anastasia: за пределами строки возвращается NUL-символ.
     if i >= 0 {
         match s.chars().nth(i as usize) {
             Some(c) => c.to_string(),
@@ -147,8 +147,8 @@ _SHIMS = {
 _SHIM_STR_ARGS = frozenset({"ord", "char_at"})
 
 # Методы, мутирующие получатель (в Rust — &mut self): для такого получателя
-# биндинг должен быть mut. Полный набор методов Axiom задан в VM
-# (axiomc/vm.py): len/get/to_str — только чтение, mut им не нужен.
+# биндинг должен быть mut. Полный набор методов Anastasia задан в VM
+# (anastasia/vm.py): len/get/to_str — только чтение, mut им не нужен.
 _MUTATING_METHODS = frozenset({"push", "pop"})
 
 
@@ -229,7 +229,7 @@ I64_MAX = 2 ** 63 - 1
 
 
 def rust_type(t) -> str:
-    """Axiom TypeRef -> строка Rust-типа.
+    """Anastasia TypeRef -> строка Rust-типа.
 
     B50: мемоизация для часто используемых типов (Int, Bool, Str, Vec<Int> и т.д.).
     """
@@ -329,7 +329,7 @@ class RustEmitter:
 
     # ----------------------------------------------------------- decls (types)
     def emit_enum_decl(self, decl) -> None:
-        """Enum Axiom -> Rust-объявление `enum` (варианты с полями — кортежи)."""
+        """Enum Anastasia -> Rust-объявление `enum` (варианты с полями — кортежи)."""
         parts = []
         for v in decl.variants:
             if v.fields:
@@ -343,7 +343,7 @@ class RustEmitter:
         self.line(f"enum {decl.name} {{ {', '.join(parts)} }}")
 
     def emit_struct_decl(self, decl) -> None:
-        """Struct Axiom -> Rust-объявление `struct` с теми же полями.
+        """Struct Anastasia -> Rust-объявление `struct` с теми же полями.
 
         Если у доменного типа задан инвариант (`invariant <expr>`), эмитим
         также конструктор `new`, который проверяет инвариант через `assert!`
@@ -416,11 +416,11 @@ class RustEmitter:
         return reachable
 
     def emit_module(self, module, entry: str = "main") -> str:
-        self.line("// Сгенерировано компилятором Axiom. Не редактировать вручную.")
+        self.line("// Сгенерировано компилятором Anastasia. Не редактировать вручную.")
         self.line("// Эмиттер всегда скобкизует выражения полностью; предупреждения")
         self.line("// о redundant parentheses снимаются этой директивой.")
         self.line("#![allow(unused_parens)]")
-        self.line("// В Axiom объявление переменной требует инициализатора, поэтому")
+        self.line("// В Anastasia объявление переменной требует инициализатора, поэтому")
         self.line("// бэкенд порождает let mut с мёртвым начальным значением, когда")
         self.line("// переменная сразу перезаписывается. unused_assignments снят.")
         self.line("#![allow(unused_assignments)]")
@@ -499,8 +499,8 @@ class RustEmitter:
         # поэтому генерируем объявление <T, ...> и не вставляем .clone()
         # для T-выражений (иначе rustc E0599).
         self._in_generic = bool(getattr(fn, 'type_params', None) or [])
-        # Присваиваемым параметрам нужен `mut`: в Axiom параметры мутабельны
-        # (на этом держится examples/lexer.axiom), в Rust — нет по умолчанию.
+        # Присваиваемым параметрам нужен `mut`: в Anastasia параметры мутабельны
+        # (на этом держится examples/lexer.anastasia), в Rust — нет по умолчанию.
         params = ", ".join(
             ("mut " if p.name in self._mut_names else "")
             + f"{p.name}: {self.rust_type(p.ty)}"
@@ -577,7 +577,7 @@ class RustEmitter:
         src = self.expr(stmt.value)
         if self._ensures or self._main:
             # В generic-функциях T не имеет границы Clone: .clone() не
-            # вставляем (rustc E0599). Axiom-семантика не требует
+            # вставляем (rustc E0599). Anastasia-семантика не требует
             # мутаций, поэтому пропуск clone допустим.
             if not self._in_generic and not self._is_copy_type(
                     getattr(stmt.value, "ty", None)):
@@ -655,7 +655,7 @@ class RustEmitter:
             src = self.expr(node.inner)
             ty = getattr(node, "ty", None)
             # В generic-функциях T не имеет границы Clone: .clone() не
-            # вставляем (rustc E0599). Axiom-семантика не требует
+            # вставляем (rustc E0599). Anastasia-семантика не требует
             # мутаций, поэтому пропуск clone допустим.
             if not self._in_generic and ty is not None and ty.name in (
                     "Str", "Vec", "Option", "Result"):
@@ -765,7 +765,7 @@ class RustEmitter:
                 # генерируем format!-конкатенацию, которая работает для всех
                 # комбинаций Str/Char и даёт тип String.
                 return f'format!("{{}}{{}}", {left}, {right})'
-            # Int в Axiom — 64-битный: переполнение обязано быть ошибкой, а
+            # Int в Anastasia — 64-битный: переполнение обязано быть ошибкой, а
             # не тихим завёртыванием release-сборки Rust (docs/03 §2).
             # Decimal (f64) и сравнения не трогаем.
             if self._is_int(node) and node.op in _CHECKED_BIN_OPS:
@@ -816,11 +816,11 @@ class RustEmitter:
             if isinstance(callee, FieldAccess):
                 obj = self.expr(callee.obj)
                 if callee.field == "len":
-                    # Rust String/Vec.len() -> usize; Axiom Int -> i64
+                    # Rust String/Vec.len() -> usize; Anastasia Int -> i64
                     return f"({obj}.len() as i64)"
                 if callee.field == "to_str":
                     return f"({obj}.to_string())"
-            # Axiom-строки неизменяемы и могут использоваться повторно,
+            # Anastasia-строки неизменяемы и могут использоваться повторно,
             # тогда как plain-перенос owned String в Rust переместил бы
             # значение. Поэтому на месте вызова пользовательской функции
             # строковый аргумент клонируем, а шимам, принимающим &str,
@@ -855,7 +855,7 @@ class RustEmitter:
             obj_src = self.expr(node.obj)
             obj_ty = getattr(node.obj, "ty", None)
             if obj_ty is not None and obj_ty.name == "Str":
-                # Семантика Axiom: строка индексируется по Char; выход
+                # Семантика Anastasia: строка индексируется по Char; выход
                 # за границы и отрицательные индексы — ошибка времени
                 # выполнения (как в VM): chars().nth + unwrap.
                 return (
@@ -863,7 +863,7 @@ class RustEmitter:
                     f"({self.expr(node.index)}) as usize).unwrap()"
                 )
             # Rust-индексация: у Vec<T> это T по индексу usize. Индекс
-            # Axiom — Int; отрицательный/выход за границы даёт panic при
+            # Anastasia — Int; отрицательный/выход за границы даёт panic при
             # проверке границ (как ошибка времени выполнения в VM).
             return f"({obj_src})[({self.expr(node.index)}) as usize]"
         if isinstance(node, VecLit):
@@ -913,7 +913,7 @@ class RustEmitter:
         return result
 
     # Экранирование для Rust-строковых литералов. Управляющие символы
-    # (включая CR из Axiom-литералов "\r") не допускаются в строку как есть.
+    # (включая CR из Anastasia-литералов "\r") не допускаются в строку как есть.
     _STRING_ESCAPES = {
         "\\": "\\\\",
         '"': '\\"',
@@ -999,7 +999,7 @@ class RustEmitter:
 # Точка входа
 # ---------------------------------------------------------------------------
 def transpile(module, entry: str = "main") -> str:
-    """Транслирует AST-модуль Axiom в текст Rust-программы.
+    """Транслирует AST-модуль Anastasia в текст Rust-программы.
 
     Функция `entry` становится точкой входа: если она называется `main`,
     её тело печатает результат; иначе генерируется обёртка main().

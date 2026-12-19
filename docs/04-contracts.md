@@ -1,4 +1,4 @@
-# Axiom — Контракты и верификация
+# Anastasia — Контракты и верификация
 
 > Документ 04 из серии `docs/`. Контракты: обязательные и проверяемые обязательства.
 > Ключевой принцип P4: контракт превращает «тяжесть» языка в «доказательство».
@@ -8,7 +8,7 @@
 
 ## 1. Идея: обязательство, а не комментарий
 
-В традиционных языках контракт — это комментарий или надежда. В Axiom контракт —
+В традиционных языках контракт — это комментарий или надежда. В Anastasia контракт —
 **часть сигнатуры**, которую машина обязана проверить. ИИ генерирует код *и*
 обязательства вместе с ним; верификатор ловит любое нарушение.
 
@@ -27,7 +27,7 @@
 
 Предикат, который **должен** быть истинным до входа в функцию.
 
-```axiom
+```anastasia
 func withdraw(account: Account, amount: Money) -> Bool
   effects:  IO
   requires: amount > Money.zero
@@ -44,7 +44,7 @@ func withdraw(account: Account, amount: Money) -> Bool
 
 Предикат, который **должен** быть истинным после выхода.
 
-```axiom
+```anastasia
   ensures:  result >= Money.zero
             result == old(account.balance) - amount
 ```
@@ -57,7 +57,7 @@ func withdraw(account: Account, amount: Money) -> Bool
 
 Обязательство, верное для **любого** корректного значения типа.
 
-```axiom
+```anastasia
 type Account invariant balance >= Money.zero {
     id:      AccountId
     balance: Money
@@ -71,7 +71,7 @@ type Account invariant balance >= Money.zero {
 
 Цикл **требует** явный инвариант — иначе считается ненадёжным.
 
-```axiom
+```anastasia
 while i < items.len() invariant i >= 0 and consumed <= items.len() {
     // ...
 }
@@ -114,7 +114,7 @@ while i < items.len() invariant i >= 0 and consumed <= items.len() {
 
 ## 5. Пример (сквозной)
 
-```axiom
+```anastasia
 // Безопасное списание: предусловие и постусловие фиксируют намерение.
 func safe_withdraw(account: Account, amount: Money) -> Result<Money, WithdrawError>
   effects:  IO

@@ -11,16 +11,16 @@ VM проверяет инвариант при конструировании �
 2. [x] Тайпер: инвариант типизируется в окружении полей (типы полей под их
    именами), обязателен Bool; диагностика неизвестного имени и не-Bool.
 3. [x] VM: проверка инварианта при создании `Rec` (в `eval_struct_lit`),
-   иначе `AxiomError("нарушен инвариант типа '...'")`.
+   иначе `AnastasiaError("нарушен инвариант типа '...'")`.
 4. [x] Rust-эмиттер: checked-конструктор `new(...)` с `assert!`; литералы
    типа с инвариантом создаются через `Type::new(...)` (паритет с VM).
 5. [x] Тесты B2: `tools/test_enums.py` — позитивный кейс VM vs rustc и
-   негативный (VM AxiomError + Rust panic); `tools/test_typer.py` — 4 кейса.
+   негативный (VM AnastasiaError + Rust panic); `tools/test_typer.py` — 4 кейса.
 6. [x] Коммит B1/B2.
 
 ## Проверка
 - `python -X utf8 tools/run_tests.py` -> 11/11 PASS (test_typer 40/40).
-- Коммит с `-c user.name="Axiom Dev" -c user.email="dev@axiom.local"`.
+- Коммит с `-c user.name="Anastasia Dev" -c user.email="dev@anastasia.local"`.
 
 ## Примечание
 Документация иллюстрирует объявление как `type Account invariant ...` —

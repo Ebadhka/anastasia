@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Тест системы эффектов (axiomc.typer).
+"""Тест системы эффектов (anastasia.typer).
 
 Проверяет композицию эффектов в изоляции от обязательности секций
 сигнатуры (docs/02 §5): здесь `check_module(..., require_sections=False)`,
@@ -20,9 +20,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from axiomc.lexer import tokenize
-from axiomc.parser import parse, ParseError
-from axiomc.typer import check_module
+from anastasia.lexer import tokenize
+from anastasia.parser import parse, ParseError
+from anastasia.typer import check_module
 
 
 CASES = [

@@ -50,4 +50,4 @@ I ∧ cond ∧ (условия ветвей пути)  ⊢  I[env_path]
 ## Критерии
 
 - `python -X utf8 tools/run_tests.py` зелёный.
-- Коммит `B26.x: ...`, автор `Axiom Dev <dev@axiom.local>`.
+- Коммит `B26.x: ...`, автор `Anastasia Dev <dev@anastasia.local>`.

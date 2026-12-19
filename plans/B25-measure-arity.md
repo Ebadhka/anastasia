@@ -42,4 +42,4 @@ B23/B24 сравнивают меры функций SCC-группы через
 ## Критерии
 
 - `python -X utf8 tools/run_tests.py` зелёный.
-- Коммит `B25.x: ...`, автор `Axiom Dev <dev@axiom.local>`.
+- Коммит `B25.x: ...`, автор `Anastasia Dev <dev@anastasia.local>`.

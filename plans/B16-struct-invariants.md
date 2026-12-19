@@ -3,7 +3,7 @@
 B1/VM/rustc уже проверяют `invariant` типа **в рантайме** при создании
 значения. B16 добавляет **статическое доказательство** тех же инвариантов
 и доступ к полям там, где это доказуемо, чтобы функции вроде
-`examples/money.axiom` перестали быть `unknown`.
+`examples/money.anastasia` перестали быть `unknown`.
 
 ## Правило
 
@@ -28,14 +28,14 @@ B1/VM/rustc уже проверяют `invariant` типа **в рантайме
 
 ## Подэтап
 
-- [x] B16.1: модель значений (`_Struct`) в `axiomc/verifier.py`, доступ к
+- [x] B16.1: модель значений (`_Struct`) в `anastasia/verifier.py`, доступ к
       полям, обязательство инварианта при конструировании, типизация
-      параметров/локальных, возврат записи; тесты (money.axiom доказан
+      параметров/локальных, возврат записи; тесты (money.anastasia доказан
       целиком, негатив с нарушенным инвариантом), README/docs.
 
 ## Критерии
 
 - `python -X utf8 tools/run_tests.py` зелёный.
-- `verify examples/money.axiom` и `verify examples/main.axiom`: все
+- `verify examples/money.anastasia` и `verify examples/main.anastasia`: все
   обязательства `proven` (кроме заведомо нелинейных).
-- Коммит `B16.1: ...`, автор `Axiom Dev <dev@axiom.local>`.
+- Коммит `B16.1: ...`, автор `Anastasia Dev <dev@anastasia.local>`.

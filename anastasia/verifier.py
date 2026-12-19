@@ -2,7 +2,7 @@
 
 Связывает разобранное AST (обязательства `requires` / `ensures`,
 инварианты циклов, контракты вызываемых функций, инварианты доменных
-типов) с ядром линейной арифметики `axiomc/prover.py`:
+типов) с ядром линейной арифметики `anastasia/prover.py`:
 
 * `requires` функции — гипотезы Γ (в пред-состоянии: имена параметров);
 * `ensures` — цели G (в пост-состоянии) с подстановкой `result`
@@ -2368,7 +2368,7 @@ def verify_module_detailed(module) -> List[tuple]:
 
 def _extract_structured_error(fn, proof: ProofResult):
     """Извлечь структурированную ошибку из ProofResult."""
-    from axiomc.verifier import VerificationError
+    from anastasia.verifier import VerificationError
     
     # Рекурсия без measure
     if "рекурсивная" in proof.obligation and "measure" in proof.obligation:

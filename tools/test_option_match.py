@@ -11,9 +11,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from axiomc.lexer import tokenize
-from axiomc.parser import parse
-from axiomc.vm import AxiomError, interpret
+from anastasia.lexer import tokenize
+from anastasia.parser import parse
+from anastasia.vm import AnastasiaError, interpret
 
 NONE_BRANCH = """
 module opt_none
@@ -54,8 +54,8 @@ def run(label: str, src: str, expect: int) -> int:
     module = parse(res.tokens, src)
     try:
         value = interpret(module)
-    except AxiomError as e:
-        print(f"[ FAIL ] {label}: AxiomError: {e}")
+    except AnastasiaError as e:
+        print(f"[ FAIL ] {label}: AnastasiaError: {e}")
         return 1
     if value != expect:
         print(f"[ FAIL ] {label}: ожидали {expect!r}, получили {value!r}")

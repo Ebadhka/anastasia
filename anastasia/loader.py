@@ -6,7 +6,7 @@
 
 Правила слияния:
 1. `import m` привязывает модуль `m` к локальному имени `m`;
-   `import m as a` — к `a`. Файл-источник: `<m>.axiom` рядом с
+   `import m as a` — к `a`. Файл-источник: `<m>.anastasia` рядом с
    импортирующим файлом (рекурсивно).
 2. Объявления импортированного модуля переименовываются в
    `префикс__имя` (функции, enum/struct-типы; поля и варианты не
@@ -99,7 +99,7 @@ class _Loader:
                 merged.decls.append(decl)
                 continue
             prefix = decl.alias or decl.module
-            child_path = (path.parent / f"{decl.module}.axiom").resolve()
+            child_path = (path.parent / f"{decl.module}.anastasia").resolve()
             if not child_path.exists():
                 raise ModuleError(
                     f"module '{decl.module}' not found: expected file "

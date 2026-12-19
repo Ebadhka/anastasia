@@ -8,7 +8,7 @@ docs/04-contracts.md §2.1–2.2: `requires:` и `ensures:` — предикат
 `assert!` с числом.
 
 ## План (выполнено)
-1. [x] `axiomc/typer.py`: результат каждого `requires`/`ensures` проходит
+1. [x] `anastasia/typer.py`: результат каждого `requires`/`ensures` проходит
    `_check_bool`; диагностики:
    `requires: ожидался Bool, получен <T>`
    `ensures: ожидался Bool, получен <T>`.

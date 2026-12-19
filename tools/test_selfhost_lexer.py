@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""Тест самодостаточного лексера examples/lexer.axiom через VM.
+"""Тест самодостаточного лексера examples/lexer.anastasia через VM.
 
-Прогоняет Axiom-функцию tokenize (из examples/lexer.axiom) в VM и сравнивает
-её вывод с эталоном axiomc.lexer.tokenize на тех же исходниках.
+Прогоняет Anastasia-функцию tokenize (из examples/lexer.anastasia) в VM и сравнивает
+её вывод с эталоном anastasia.lexer.tokenize на тех же исходниках.
 Представление токена у самодостаточного лексера: [kind, text, str(line),
 str(col)] — все поля Str; эталон приводится к тому же виду.
 """
@@ -14,17 +14,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from axiomc.lexer import tokenize
-from axiomc.parser import parse
-from axiomc.typer import check_module
-from axiomc.vm import VM
-from axiomc.ast import Function
+from anastasia.lexer import tokenize
+from anastasia.parser import parse
+from anastasia.typer import check_module
+from anastasia.vm import VM
+from anastasia.ast import Function
 
-LEXER_PATH = ROOT / "examples" / "lexer.axiom"
+LEXER_PATH = ROOT / "examples" / "lexer.anastasia"
 
 
 def build_vm() -> VM:
-    """Загружает examples/lexer.axiom и регистрирует его функции в VM."""
+    """Загружает examples/lexer.anastasia и регистрирует его функции в VM."""
     src = LEXER_PATH.read_text(encoding="utf-8")
     res = tokenize(src)
     if res.errors:
@@ -48,7 +48,7 @@ def build_vm() -> VM:
 
 # (метка, исходник, допустимы ли ошибки эталона).
 # Эталон (Python-лексер) фиксирует ошибку на неизвестном символе и пропускает
-# его; самодостаточный лексер Axiom такие символы молча пропускает — потоки
+# его; самодостаточный лексер Anastasia такие символы молча пропускает — потоки
 # токенов при этом совпадают.
 FIXTURES = [
     ("пустой источник", "", False),
@@ -102,7 +102,7 @@ def main() -> int:
             for p in problems:
                 print(f"    {p}")
             if vm_rows != ref_rows:
-                print(f"    axiom : {vm_rows}")
+                print(f"    vm : {vm_rows}")
                 print(f"    эталон: {ref_rows}")
             failures += 1
         else:

@@ -1,11 +1,11 @@
-"""CLI языка Axiom: запуск интерпретатора и (позже) трансляции в Rust.
+"""CLI языка Anastasia: запуск интерпретатора и (позже) трансляции в Rust.
 
 Использование:
-    python -m axiomc.cli run    <file.axiom> [--entry main]
-    python -m axiomc.cli rust   <file.axiom> [-o out.rs]
-    python -m axiomc.cli check  <file.axiom> [--json]
-    python -m axiomc.cli verify <file.axiom> [--json]
-    python -m axiomc.cli lsp    (stdio JSON-RPC для редакторов)
+    python -m anastasia.cli run    <file.anastasia> [--entry main]
+    python -m anastasia.cli rust   <file.anastasia> [-o out.rs]
+    python -m anastasia.cli check  <file.anastasia> [--json]
+    python -m anastasia.cli verify <file.anastasia> [--json]
+    python -m anastasia.cli lsp    (stdio JSON-RPC для редакторов)
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ if hasattr(sys.stderr, "buffer"):
 
 from .loader import ModuleError, load
 from .typer import check_module
-from .vm import AxiomError, interpret
+from .vm import AnastasiaError, interpret
 from .diagnostics import from_module_error, from_typer, to_json
 
 
@@ -45,7 +45,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         return 1
     try:
         value = interpret(module, entry=args.entry)
-    except AxiomError as e:
+    except AnastasiaError as e:
         print(f"runtime error: {e}", file=sys.stderr)
         return 1
     print(value)
@@ -135,7 +135,7 @@ def cmd_lsp(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="axiomc", description="Axiom Compiler")
+    p = argparse.ArgumentParser(prog="anastasia", description="Anastasia Compiler")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     run = sub.add_parser("run", help="интерпретировать и запустить")

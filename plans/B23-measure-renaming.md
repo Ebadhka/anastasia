@@ -32,4 +32,4 @@ B22 потребовал структурного совпадения `measure`
 ## Критерии
 
 - `python -X utf8 tools/run_tests.py` зелёный.
-- Коммит `B23.x: ...`, автор `Axiom Dev <dev@axiom.local>`.
+- Коммит `B23.x: ...`, автор `Anastasia Dev <dev@anastasia.local>`.

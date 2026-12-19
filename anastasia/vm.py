@@ -1,4 +1,4 @@
-"""VM — интерпретатор ядра языка Axiom.
+"""VM — интерпретатор ядра языка Anastasia.
 
 Выполняет AST, построенный парсером. Реализует:
   • значения: Int, Bool, Char, Decimal, Str, Vec, Option, Result, записи;
@@ -35,7 +35,7 @@ from .ast import (
 decimal.getcontext().prec = 50
 
 
-class AxiomError(Exception):
+class AnastasiaError(Exception):
     """Ошибка времени выполнения (или проверки контракта)."""
 
 
@@ -49,16 +49,16 @@ def _builtin_ord(ch) -> int:
     Python-str, а семантика — «ровно один символ» (проверяется по длине).
     """
     if not isinstance(ch, str) or len(ch) != 1:
-        raise AxiomError("ord: ожидается один символ (Char/Str)")
+        raise AnastasiaError("ord: ожидается один символ (Char/Str)")
     return ord(ch)
 
 
 def _builtin_chr(code) -> str:
     """chr: Int -> Char (символ по коду; диапазон Unicode)."""
     if isinstance(code, bool) or not isinstance(code, int):
-        raise AxiomError("chr: ожидается Int")
+        raise AnastasiaError("chr: ожидается Int")
     if code < 0 or code > 0x10FFFF:
-        raise AxiomError("chr: код вне диапазона Unicode (0..0x10FFFF)")
+        raise AnastasiaError("chr: код вне диапазона Unicode (0..0x10FFFF)")
     return chr(code)
 
 
@@ -66,12 +66,12 @@ def _builtin_char_at(s, i) -> str:
     """char_at: (Str, Int) -> Str (символ по индексу).
 
     За пределами строки возвращает "\\x00" (NUL) — контракт, на который
-    опирается examples/lexer.axiom (проверки границ без break/continue).
+    опирается examples/lexer.anastasia (проверки границ без break/continue).
     """
     if not isinstance(s, str):
-        raise AxiomError("char_at: первый аргумент должен быть Str")
+        raise AnastasiaError("char_at: первый аргумент должен быть Str")
     if isinstance(i, bool) or not isinstance(i, int):
-        raise AxiomError("char_at: второй аргумент должен быть Int")
+        raise AnastasiaError("char_at: второй аргумент должен быть Int")
     if 0 <= i < len(s):
         return s[i]
     return "\x00"
@@ -80,21 +80,21 @@ def _builtin_char_at(s, i) -> str:
 def _builtin_map(lst: list, f) -> list:
     """map: применяет функцию к каждому элементу списка."""
     if not isinstance(lst, list):
-        raise AxiomError("map: первый аргумент должен быть Vec")
+        raise AnastasiaError("map: первый аргумент должен быть Vec")
     return [f(x) for x in lst]
 
 
 def _builtin_filter(lst: list, pred) -> list:
     """filter: оставляет элементы, предикат которых истинен."""
     if not isinstance(lst, list):
-        raise AxiomError("filter: первый аргумент должен быть Vec")
+        raise AnastasiaError("filter: первый аргумент должен быть Vec")
     return [x for x in lst if pred(x)]
 
 
 def _builtin_fold(lst: list, init, f):
     """fold: сворачивает список, начиная с init."""
     if not isinstance(lst, list):
-        raise AxiomError("fold: первый аргумент должен быть Vec")
+        raise AnastasiaError("fold: первый аргумент должен быть Vec")
     acc = init
     for x in lst:
         acc = f(acc, x)
@@ -105,7 +105,7 @@ def _builtin_len(x) -> int:
     """len: длина списка/строки/словаря."""
     if isinstance(x, (list, str, dict)):
         return len(x)
-    raise AxiomError(f"len: не поддерживается для {type(x).__name__}")
+    raise AnastasiaError(f"len: не поддерживается для {type(x).__name__}")
 
 
 BUILTINS = {
@@ -172,7 +172,7 @@ class EnumVal:
 
 def as_int(x: Any) -> int:
     if isinstance(x, bool) or not isinstance(x, int):
-        raise AxiomError(f"ожидался Int, получено {type(x).__name__}")
+        raise AnastasiaError(f"ожидался Int, получено {type(x).__name__}")
     return x
 
 
@@ -190,14 +190,14 @@ I64_MAX = 2 ** 63 - 1
 def check_i64(x: int) -> int:
     """Результат обязан укладываться в 64-битный знаковый диапазон."""
     if x < I64_MIN or x > I64_MAX:
-        raise AxiomError("переполнение Int (выход за диапазон 64-бит)")
+        raise AnastasiaError("переполнение Int (выход за диапазон 64-бит)")
     return x
 
 
 def trunc_div(a: int, b: int) -> int:
     """Целочисленное деление с отбрасыванием к нулю (как в Rust)."""
     if b == 0:
-        raise AxiomError("деление на ноль")
+        raise AnastasiaError("деление на ноль")
     q = abs(a) // abs(b)
     return q if (a < 0) == (b < 0) else -q
 
@@ -215,11 +215,11 @@ def num_op(op: str, a: Any, b: Any) -> Any:
         if op == "/":
             # Rust: MIN / -1 — паника (checked_div), не 2^63.
             if a == I64_MIN and b == -1:
-                raise AxiomError("переполнение Int (выход за диапазон 64-бит)")
+                raise AnastasiaError("переполнение Int (выход за диапазон 64-бит)")
             return check_i64(trunc_div(a, b))
         # остаток со знаком делимого (как в Rust); MIN % -1 тоже паника.
         if a == I64_MIN and b == -1:
-            raise AxiomError("переполнение Int (выход за диапазон 64-бит)")
+            raise AnastasiaError("переполнение Int (выход за диапазон 64-бит)")
         return a - b * trunc_div(a, b)
     if op == "+":
         return a + b
@@ -229,13 +229,13 @@ def num_op(op: str, a: Any, b: Any) -> Any:
         return a * b
     if op == "/":
         if b == 0:
-            raise AxiomError("деление на ноль")
+            raise AnastasiaError("деление на ноль")
         return a / b
     if op == "%":
         if b == 0:
-            raise AxiomError("деление на ноль")
+            raise AnastasiaError("деление на ноль")
         return a % b
-    raise AxiomError(f"неизвестная операция: {op}")
+    raise AnastasiaError(f"неизвестная операция: {op}")
 
 
 # ---------------------------------------------------------------------------
@@ -255,27 +255,27 @@ class Env:
             return self.vars[name]
         if self.parent is not None:
             return self.parent.get(name)
-        raise AxiomError(f"неизвестное имя: {name}")
+        raise AnastasiaError(f"неизвестное имя: {name}")
 
     def has(self, name: str) -> bool:
         try:
             self.get(name)
             return True
-        except AxiomError:
+        except AnastasiaError:
             return False
 
     def set(self, name: str, value: Any) -> None:
         # присваивание существующей привязки идёт в ту область, где она есть
         if name in self.vars:
             if not self.mutable.get(name, True):
-                raise AxiomError(
+                raise AnastasiaError(
                     f"присваивание неизменяемой привязке '{name}'")
             self.vars[name] = value
             return
         if self.parent is not None and self.parent.has(name):
             self.parent.set(name, value)
             return
-        raise AxiomError(f"присваивание неизвестному имени '{name}'")
+        raise AnastasiaError(f"присваивание неизвестному имени '{name}'")
 
     def define(self, name: str, value: Any, mutable: bool = True) -> None:
         self.vars[name] = value
@@ -354,14 +354,14 @@ class VM:
         for decl in module.decls:
             if isinstance(decl, Function) and not decl.params:
                 return self.call_function(decl, [])
-        raise AxiomError(f"нет функции-входа '{entry}'")
+        raise AnastasiaError(f"нет функции-входа '{entry}'")
 
     # --------------------------------------------------------------- предикаты
     def _register_predicate(self, name: str, params: List[str], body):
         """Регистрирует предикат трейта как вызываемую функцию."""
         # Создаём Function из тела предиката
         # Тело предиката — это выражение, оборачиваем в Return
-        from axiomc.ast import Return
+        from anastasia.ast import Return
         fn = Function(
             name=name,
             params=[Param(p, None) for p in params],
@@ -376,7 +376,7 @@ class VM:
     # --------------------------------------------------------------- функции
     def call_function(self, fn: Function, args: List[Any]) -> Any:
         if len(args) != len(fn.params):
-            raise AxiomError(
+            raise AnastasiaError(
                 f"функция {fn.name}: ожидает {len(fn.params)} аргументов, "
                 f"получено {len(args)}"
             )
@@ -387,7 +387,7 @@ class VM:
         if self.check_contracts:
             for req in fn.requires:
                 if not self.eval_expr(req, env):
-                    raise AxiomError(f"нарушено предусловие функции {fn.name}")
+                    raise AnastasiaError(f"нарушено предусловие функции {fn.name}")
         # Снимок old(...) — до выполнения тела (после requires: отклонённый
         # вызов не должен вычислять постусловия). Стек — из-за рекурсии.
         old_values = None
@@ -412,7 +412,7 @@ class VM:
                     env_after.define(p.name, env.get(p.name))
                 for ens in fn.ensures:
                     if not self.eval_expr(ens, env_after):
-                        raise AxiomError(
+                        raise AnastasiaError(
                             f"нарушено постусловие функции {fn.name}")
             return result
         finally:
@@ -452,7 +452,7 @@ class VM:
         """
         if stmt.invariant is not None and self.check_contracts:
             if not self.eval_expr(stmt.invariant, env):
-                raise AxiomError("нарушено инвариант цикла")
+                raise AnastasiaError("нарушено инвариант цикла")
 
     # ------------------------------------------------------------- statements
     def exec_stmt(self, stmt: Any, env: Env) -> None:
@@ -469,17 +469,17 @@ class VM:
             # Вложенные поля не поддерживаем: иначе неясно, инвариант
             # какой записи перепроверять после изменения.
             if not isinstance(target.obj, Name):
-                raise AxiomError(
+                raise AnastasiaError(
                     "присваивание вложенному полю не поддерживается")
             root = target.obj.name
             if env.has(root) and not env.is_mutable(root):
-                raise AxiomError(
+                raise AnastasiaError(
                     f"присваивание полю неизменяемой привязки '{root}'")
             obj = self.eval_expr(target.obj, env)
             value = self.eval_expr(stmt.value, env)
             if isinstance(obj, Rec):
                 if target.field not in obj.fields:
-                    raise AxiomError(
+                    raise AnastasiaError(
                         f"поле не найдено: {target.field} у {obj.type_name}")
                 obj.fields[target.field] = value
                 # Инвариант проверяется при каждом изменении (docs 02 §8,
@@ -488,7 +488,7 @@ class VM:
             elif isinstance(obj, dict):
                 obj[target.field] = value
             else:
-                raise AxiomError(
+                raise AnastasiaError(
                     f"присваивание поля не для {type(obj).__name__}")
             return
         if isinstance(stmt, Return):
@@ -531,7 +531,7 @@ class VM:
         if isinstance(stmt, ExprStmt):
             self.eval_expr(stmt.expr, env)
             return
-        raise AxiomError(f"неизвестный statement: {type(stmt).__name__}")
+        raise AnastasiaError(f"неизвестный statement: {type(stmt).__name__}")
 
     # ------------------------------------------------------------- expressions
     def eval_expr(self, expr: Any, env: Env) -> Any:
@@ -543,10 +543,10 @@ class VM:
             return [self.eval_expr(it, env) for it in expr.items]
         if isinstance(expr, Old):
             if not self._old_stack:
-                raise AxiomError("old(...) допустим только в ensures")
+                raise AnastasiaError("old(...) допустим только в ensures")
             saved = self._old_stack[-1]
             if id(expr) not in saved:
-                raise AxiomError("old(...) допустим только в ensures")
+                raise AnastasiaError("old(...) допустим только в ensures")
             return saved[id(expr)]
         if isinstance(expr, Name):
             if env.has(expr.name):
@@ -558,7 +558,7 @@ class VM:
                 enum_name, variant = self.variants[expr.name]
                 if not variant.fields:
                     return EnumVal(enum_name, variant.name, [])
-            raise AxiomError(f"неизвестное имя: {expr.name}")
+            raise AnastasiaError(f"неизвестное имя: {expr.name}")
         if isinstance(expr, StructLit):
             return self.eval_struct_lit(expr, env)
         if isinstance(expr, BinOp):
@@ -582,11 +582,11 @@ class VM:
             return self.eval_match(expr, env)
         if isinstance(expr, Lambda):
             return self.eval_lambda(expr, env)
-        raise AxiomError(f"неизвестное выражение: {type(expr).__name__}")
+        raise AnastasiaError(f"неизвестное выражение: {type(expr).__name__}")
 
     def eval_lambda(self, expr: Lambda, env: Env) -> Any:
         """Создание лямбды (замыкания)."""
-        from axiomc.ast import Lambda
+        from anastasia.ast import Lambda
         params = expr.params
         body = expr.body
         
@@ -610,16 +610,16 @@ class VM:
         obj = self.eval_expr(expr.obj, env)
         idx = self.eval_expr(expr.index, env)
         if isinstance(idx, bool) or not isinstance(idx, int):
-            raise AxiomError(f"индекс должен быть Int, получено {type(idx).__name__}")
+            raise AnastasiaError(f"индекс должен быть Int, получено {type(idx).__name__}")
         if isinstance(obj, str):
             if idx < 0 or idx >= len(obj):
-                raise AxiomError(f"индекс за пределами строки: {idx}")
+                raise AnastasiaError(f"индекс за пределами строки: {idx}")
             return obj[idx]
         if isinstance(obj, list):
             if idx < 0 or idx >= len(obj):
-                raise AxiomError(f"индекс за пределами вектора: {idx}")
+                raise AnastasiaError(f"индекс за пределами вектора: {idx}")
             return obj[idx]
-        raise AxiomError(f"индексация не поддерживается для {type(obj).__name__}")
+        raise AnastasiaError(f"индексация не поддерживается для {type(obj).__name__}")
 
     def eval_binop(self, expr: BinOp, env: Env) -> Any:
         op = expr.op
@@ -637,7 +637,7 @@ class VM:
             return left != right
         if op in ("<", "<=", ">", ">="):
             if not is_num(left) or not is_num(right):
-                raise AxiomError(f"сравнение не для чисел: {left!r} {op} {right!r}")
+                raise AnastasiaError(f"сравнение не для чисел: {left!r} {op} {right!r}")
             if op == "<":
                 return left < right
             if op == "<=":
@@ -653,12 +653,12 @@ class VM:
                 return num_op(op, left, right)
             if isinstance(left, str) and isinstance(right, str):
                 return left + right
-            raise AxiomError(f"нельзя сложить: {left!r} + {right!r}")
+            raise AnastasiaError(f"нельзя сложить: {left!r} + {right!r}")
         if op in ("-", "*", "/", "%"):
             if not is_num(left) or not is_num(right):
-                raise AxiomError(f"операция не для чисел: {left!r} {op} {right!r}")
+                raise AnastasiaError(f"операция не для чисел: {left!r} {op} {right!r}")
             return num_op(op, left, right)
-        raise AxiomError(f"неизвестная операция: {op}")
+        raise AnastasiaError(f"неизвестная операция: {op}")
 
     def eval_unary(self, expr: UnaryOp, env: Env) -> Any:
         val = self.eval_expr(expr.operand, env)
@@ -668,16 +668,16 @@ class VM:
             return -val
         if expr.op == "!":
             return not val
-        raise AxiomError(f"неизвестная унарная операция: {expr.op}")
+        raise AnastasiaError(f"неизвестная унарная операция: {expr.op}")
 
     def eval_range(self, expr, env: Env) -> Any:
         """Целочисленный диапазон start..end — включительный с двух сторон."""
         start = self.eval_expr(expr.start, env)
         end = self.eval_expr(expr.end, env)
         if isinstance(start, bool) or not isinstance(start, int):
-            raise AxiomError(f"начало диапазона должно быть Int, получено {type(start).__name__}")
+            raise AnastasiaError(f"начало диапазона должно быть Int, получено {type(start).__name__}")
         if isinstance(end, bool) or not isinstance(end, int):
-            raise AxiomError(f"конец диапазона должно быть Int, получено {type(end).__name__}")
+            raise AnastasiaError(f"конец диапазона должно быть Int, получено {type(end).__name__}")
         # Включительный диапазон: end + 1. Пустой (start > end) — ноль итераций.
         return range(start, end + 1)
 
@@ -692,7 +692,7 @@ class VM:
         # конструкторы встроенных перечислений Option/Result
         if isinstance(callee, Name) and callee.name in ("Some", "Ok", "Err"):
             if len(args) != 1:
-                raise AxiomError(
+                raise AnastasiaError(
                     f"конструктор '{callee.name}': ожидается 1 аргумент, "
                     f"получено {len(args)}")
             if callee.name == "Some":
@@ -702,7 +702,7 @@ class VM:
         if isinstance(callee, Name) and callee.name in self.variants:
             enum_name, variant = self.variants[callee.name]
             if len(args) != len(variant.fields):
-                raise AxiomError(
+                raise AnastasiaError(
                     f"вариант '{callee.name}': полей {len(variant.fields)}, "
                     f"получено аргументов {len(args)}")
             return EnumVal(enum_name, variant.name, args)
@@ -713,8 +713,8 @@ class VM:
                 fn = env.get(callee.name)
                 if callable(fn):
                     return fn(*args)
-            raise AxiomError(f"неизвестная функция: {callee.name}")
-        raise AxiomError("неподдерживаемый вызов")
+            raise AnastasiaError(f"неизвестная функция: {callee.name}")
+        raise AnastasiaError("неподдерживаемый вызов")
 
     def eval_struct_lit(self, expr: StructLit, env: Env) -> Rec:
         """Литерал доменного типа: `Name { field: expr, ... }` -> Rec."""
@@ -743,23 +743,23 @@ class VM:
         for name, value in fields.items():
             check_env.define(name, value, mutable=False)
         if not self.eval_expr(invariant, check_env):
-            raise AxiomError(f"нарушен инвариант типа '{type_name}'")
+            raise AnastasiaError(f"нарушен инвариант типа '{type_name}'")
 
     def dispatch_method(self, base: Any, method: str, args: List[Any]) -> Any:
         # встроенные методы контейнеров/примитивов
         if method == "len":
             if isinstance(base, (list, str, dict)):
                 return len(base)
-            raise AxiomError(f"len не для {type(base).__name__}")
+            raise AnastasiaError(f"len не для {type(base).__name__}")
         if method == "push":
             if isinstance(base, list):
                 base.append(args[0])
                 return base
-            raise AxiomError("push не для списка")
+            raise AnastasiaError("push не для списка")
         if method == "pop":
             if isinstance(base, list):
                 return base.pop()
-            raise AxiomError("pop не для списка")
+            raise AnastasiaError("pop не для списка")
         if method == "get":
             if isinstance(base, dict):
                 return base.get(args[0])
@@ -769,18 +769,18 @@ class VM:
                 if 0 <= idx < len(base):
                     return Opt(base[idx])
                 return Opt(None)
-            raise AxiomError("get не для записи или списка")
+            raise AnastasiaError("get не для записи или списка")
         if method == "to_str":
             # Int -> текстовое представление (bool исключён: это отдельный тип)
             if isinstance(base, int) and not isinstance(base, bool):
                 return str(base)
-            raise AxiomError(f"to_str не для {type(base).__name__}")
+            raise AnastasiaError(f"to_str не для {type(base).__name__}")
         # Методы Option<T>
         if isinstance(base, Opt):
             if method == "unwrap":
                 if base.inner is not None:
                     return base.inner
-                raise AxiomError("unwrap на None")
+                raise AnastasiaError("unwrap на None")
             if method == "unwrap_or":
                 if base.inner is not None:
                     return base.inner
@@ -805,7 +805,7 @@ class VM:
             if method == "unwrap":
                 if base.kind == "Ok":
                     return base.val
-                raise AxiomError(f"unwrap на Err({base.val})")
+                raise AnastasiaError(f"unwrap на Err({base.val})")
             if method == "unwrap_or":
                 if base.kind == "Ok":
                     return base.val
@@ -830,17 +830,17 @@ class VM:
                 if base.kind == "Ok":
                     return args[0](base.val)
                 return base
-        raise AxiomError(f"неизвестный метод: {method}")
+        raise AnastasiaError(f"неизвестный метод: {method}")
 
     def eval_field(self, expr: FieldAccess, env: Env) -> Any:
         obj = self.eval_expr(expr.obj, env)
         if isinstance(obj, Rec):
             if expr.field in obj.fields:
                 return obj.fields[expr.field]
-            raise AxiomError(f"поле не найдено: {expr.field} у {obj.type_name}")
+            raise AnastasiaError(f"поле не найдено: {expr.field} у {obj.type_name}")
         if isinstance(obj, dict):
             return obj.get(expr.field)
-        raise AxiomError(f"доступ к полю у {type(obj).__name__}")
+        raise AnastasiaError(f"доступ к полю у {type(obj).__name__}")
 
     def eval_match(self, expr: MatchExpr, env: Env) -> Any:
         subject = self.eval_expr(expr.subject, env)
@@ -850,7 +850,7 @@ class VM:
                 sub_env = Env(env)
                 self.bind_pattern(pattern, subject, sub_env)
                 return self.eval_expr(body, sub_env)
-        raise AxiomError("match: ни один паттерн не подошёл")
+        raise AnastasiaError("match: ни один паттерн не подошёл")
 
     def match_pattern(self, pattern: Any, value: Any) -> bool:
         from .ast import PatternName, PatternCall

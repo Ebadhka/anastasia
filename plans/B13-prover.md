@@ -25,15 +25,15 @@ Docs 05 §6: слои 1–2 работают; слой 3 — «доказате�
 
 ## Подэтапы
 
-- [x] B13.1: ядро `axiomc/prover.py` — линейные формы, КНФ, Фурье; юнит-тесты.
-- [x] B13.2: связка обязательств `axiomc/verifier.py` — `requires` как гипотезы,
+- [x] B13.1: ядро `anastasia/prover.py` — линейные формы, КНФ, Фурье; юнит-тесты.
+- [x] B13.2: связка обязательств `anastasia/verifier.py` — `requires` как гипотезы,
       `ensures` как цели, подстановка `result`/`old()`, инварианты циклов
       (инициализация + сохранность); тесты `tools/test_verifier.py`, в т.ч.
-      на `examples/demo.axiom`.
-- [x] B13.3: CLI `axiomc verify <file>` (`axiomc/cli.py`), smoke-тест
+      на `examples/demo.anastasia`.
+- [x] B13.3: CLI `anastasia verify <file>` (`anastasia/cli.py`), smoke-тест
       (`tools/test_cli.py`), документация (docs/05 §6, README).
 
 ## Критерии
 
 - `python -X utf8 tools/run_tests.py` зелёный на каждом подэтапе.
-- Коммит на каждый подэтап: `B13.x: ...`, автор `Axiom Dev <dev@axiom.local>`.
+- Коммит на каждый подэтап: `B13.x: ...`, автор `Anastasia Dev <dev@anastasia.local>`.

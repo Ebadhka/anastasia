@@ -1,7 +1,7 @@
 """Тест диапазонов `..`: VM vs Rust-бэкенд + проверка чекера.
 
-Прогоняет examples/ranges.axiom через VM и Rust-бэкенд (rustc),
-сравнивает вывод; отдельно проверяет, что examples/broken_range.axiom
+Прогоняет examples/ranges.anastasia через VM и Rust-бэкенд (rustc),
+сравнивает вывод; отдельно проверяет, что examples/broken_range.anastasia
 даёт ошибки типов.
 """
 import subprocess
@@ -11,16 +11,16 @@ from pathlib import Path
 
 sys.path.insert(0, r"C:\Users\user\Desktop\OP")
 
-from axiomc.lexer import tokenize
-from axiomc.parser import parse, ParseError
-from axiomc.typer import check_module
-from axiomc.vm import AxiomError, interpret
-from axiomc.rust import transpile
+from anastasia.lexer import tokenize
+from anastasia.parser import parse, ParseError
+from anastasia.typer import check_module
+from anastasia.vm import AnastasiaError, interpret
+from anastasia.rust import transpile
 
 ROOT = Path(r"C:\Users\user\Desktop\OP")
 
 
-def load_axiom(path: Path):
+def load_anastasia(path: Path):
     src = path.read_text(encoding="utf-8")
     res = tokenize(src)
     if res.errors:
@@ -31,7 +31,7 @@ def load_axiom(path: Path):
 def vm_output(module) -> str:
     try:
         return str(interpret(module))
-    except AxiomError as e:
+    except AnastasiaError as e:
         raise SystemExit(f"VM error: {e}")
 
 
@@ -55,7 +55,7 @@ def rust_output(rust_src: str) -> str:
 
 
 def test_ranges() -> bool:
-    module = load_axiom(ROOT / "examples" / "ranges.axiom")
+    module = load_anastasia(ROOT / "examples" / "ranges.anastasia")
     rust_src = transpile(module)
     print("=== сгенерированный Rust (фрагменты с диапазонами) ===")
     for line in rust_src.splitlines():
@@ -74,7 +74,7 @@ def test_ranges() -> bool:
 
 
 def test_checker_rejects_bad_ranges() -> bool:
-    module = load_axiom(ROOT / "examples" / "broken_range.axiom")
+    module = load_anastasia(ROOT / "examples" / "broken_range.anastasia")
     diags = check_module(module)
     if not diags:
         raise SystemExit("FAIL: чекер не заметил неверные типы границ")

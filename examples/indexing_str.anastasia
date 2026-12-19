@@ -6,6 +6,6 @@ func main() -> Char
   requires: true
   ensures: true
 {
-    let s: Str = "axiom"
+    let s: Str = "anastasia"
     return s[0]
 }

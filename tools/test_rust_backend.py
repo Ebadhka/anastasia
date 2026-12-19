@@ -1,4 +1,4 @@
-"""Тест Rust-бэкенда: Axiom -> Rust -> rustc -> сравнение вывода с VM."""
+"""Тест Rust-бэкенда: Anastasia -> Rust -> rustc -> сравнение вывода с VM."""
 import subprocess
 import sys
 import tempfile
@@ -6,10 +6,10 @@ from pathlib import Path
 
 sys.path.insert(0, r"C:\Users\user\Desktop\OP")
 
-from axiomc.lexer import tokenize
-from axiomc.parser import parse, ParseError
-from axiomc.vm import AxiomError, interpret
-from axiomc.rust import transpile
+from anastasia.lexer import tokenize
+from anastasia.parser import parse, ParseError
+from anastasia.vm import AnastasiaError, interpret
+from anastasia.rust import transpile
 
 
 def load_source(src: str):
@@ -19,11 +19,11 @@ def load_source(src: str):
     return parse(res.tokens, src)
 
 
-def load_axiom(path: Path):
+def load_anastasia(path: Path):
     return load_source(path.read_text(encoding="utf-8"))
 
 
-# Строковая конкатенация: demo.axiom только с целыми, поэтому отдельный кейс.
+# Строковая конкатенация: demo.anastasia только с целыми, поэтому отдельный кейс.
 CONCAT_SRC = """module concat
 
 func greet(a: Str, b: Str) -> Str
@@ -169,7 +169,7 @@ func main() -> Int
 def vm_output(module) -> str:
     try:
         return str(interpret(module))
-    except AxiomError as e:
+    except AnastasiaError as e:
         raise SystemExit(f"VM error: {e}")
 
 
@@ -207,14 +207,14 @@ def check(name: str, module) -> None:
 
 def check_runtime_error(name: str, module, needle: str,
                         label: str = "VM и Rust одинаково отвергли") -> None:
-    """Ожидаем одинаковый отказ VM и Rust: VM бросает AxiomError с needle,
+    """Ожидаем одинаковый отказ VM и Rust: VM бросает AnastasiaError с needle,
     Rust-бинарь паникует, в stderr которого есть needle."""
     rust_src = transpile(module)
     print(f"=== {name}: сгенерированный Rust ===")
     print(rust_src)
     try:
         value = interpret(module)
-    except AxiomError as e:
+    except AnastasiaError as e:
         if needle not in str(e):
             raise SystemExit(
                 f"FAIL ({name}): VM-ошибка без '{needle}': {e}")
@@ -248,13 +248,13 @@ def check_runtime_error(name: str, module, needle: str,
 
 def test_cache() -> None:
     """B50: проверка кэша типов и литералов в rust-бэкенде."""
-    from axiomc.rust import RustEmitter
+    from anastasia.rust import RustEmitter
     # Сброс кэшей для чистого теста
     RustEmitter._type_cache.clear()
     RustEmitter._literal_cache.clear()
 
     # Эмулируем вызовы literal и rust_type
-    from axiomc.ast import Literal
+    from anastasia.ast import Literal
     int_lit = Literal(value=42)
     bool_lit = Literal(value=True)
 
@@ -263,7 +263,7 @@ def test_cache() -> None:
     assert r1 == r2, "Кэш литералов не работает"
 
     # Проверка кэша типов
-    from axiomc.ast import TypeRef
+    from anastasia.ast import TypeRef
     t1 = TypeRef(name="Int")
     rt1 = RustEmitter.rust_type(t1)
     rt2 = RustEmitter.rust_type(t1)
@@ -273,8 +273,8 @@ def test_cache() -> None:
 
 
 def main() -> int:
-    demo = Path(r"C:\Users\user\Desktop\OP\examples\demo.axiom")
-    check("demo", load_axiom(demo))
+    demo = Path(r"C:\Users\user\Desktop\OP\examples\demo.anastasia")
+    check("demo", load_anastasia(demo))
     check("concat", load_source(CONCAT_SRC))
     check("old-mut", load_source(OLD_MUT_SRC))
     check("early-returns", load_source(EARLY_RETURNS_SRC))

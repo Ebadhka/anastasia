@@ -20,14 +20,14 @@ README, фаза 3: последний незакрытый пункт — «р�
 
 ## Подэтапы
 
-- [x] B14.1: `axiomc/diagnostics.py` — единый формат + JSON; флаги
+- [x] B14.1: `anastasia/diagnostics.py` — единый формат + JSON; флаги
       `--json` у `check` и `verify`; юнит-тесты и CLI-смоук
       (`tools/test_diagnostics.py`).
-- [x] B14.2: минимальный LSP-сервер (`axiomc lsp`, stdio JSON-RPC):
+- [x] B14.2: минимальный LSP-сервер (`anastasia lsp`, stdio JSON-RPC):
       `initialize` / `didOpen` / `didChange` → `publishDiagnostics`;
       смоук-тест протокола (`tools/test_lsp.py`).
 
 ## Критерии
 
 - `python -X utf8 tools/run_tests.py` зелёный на каждом подэтапе.
-- Коммит на каждый подэтап: `B14.x: ...`, автор `Axiom Dev <dev@axiom.local>`.
+- Коммит на каждый подэтап: `B14.x: ...`, автор `Anastasia Dev <dev@anastasia.local>`.

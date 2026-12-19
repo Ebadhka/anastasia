@@ -2,7 +2,7 @@
 
 ## Проблема
 Любая рекурсивная функция требует явной аннотации `measure: m`, даже для тривиальных случаев:
-```axiom
+```anastasia
 func fact(n: Int) -> Int
   effects: Pure
   requires: n >= 0
@@ -43,7 +43,7 @@ func fact(n: Int) -> Int
 3. Если мера не выводится → оставить как есть (честный unknown)
 
 ## Примеры вывода
-```axiom
+```anastasia
 // Простое уменьшение
 func fact(n: Int) -> Int
   measure: n  // <- автоматически
@@ -75,7 +75,7 @@ func bin_search(v: Vec<Int>, target: Int, lo: Int, hi: Int) -> Option<Int>
 ```
 
 ## Реализация
-- Модифицировать `axiomc/verifier.py`:
+- Модифицировать `anastasia/verifier.py`:
   - Добавить функцию `_infer_measure(fn) -> Option[Measure]`
   - Вызывать при построении индуктивной рамки
   - Если мера выводится → использовать её

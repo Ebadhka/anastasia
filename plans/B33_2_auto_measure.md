@@ -3,7 +3,7 @@
 ## Проблема
 Сейчас любая рекурсивная функция требует явной аннотации `measure: m`:
 
-```axiom
+```anastasia
 func fact(n: Int) -> Int
   effects: Pure
   requires: n >= 0
@@ -49,7 +49,7 @@ func fact(n: Int) -> Int
 3. Если мера не выводится → оставить как есть (честный unknown)
 
 ## Реализация
-- Модифицировать `axiomc/verifier.py`:
+- Модифицировать `anastasia/verifier.py`:
   - Добавить функцию `_infer_measure(fn) -> Option[Measure]`
   - Вызывать при построении индуктивной рамки
   - Если мера выводится → использовать её

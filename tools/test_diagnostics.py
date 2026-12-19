@@ -1,4 +1,4 @@
-"""Тесты машиночитаемых диагностик (axiomc/diagnostics.py, B14.1).
+"""Тесты машиночитаемых диагностик (anastasia/diagnostics.py, B14.1).
 
 Проверяем единый формат {file, line, col, severity, source, message}:
 юнит-тесты конвертеров и CLI-смоук `check --json` / `verify --json`.
@@ -12,22 +12,22 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from axiomc.diagnostics import (
+from anastasia.diagnostics import (
     Diag, from_module_error, from_typer, from_verifier, to_json,
 )
-from axiomc.loader import ModuleError
-from axiomc.typer import Diagnostic
-from axiomc.verifier import ProofResult
+from anastasia.loader import ModuleError
+from anastasia.typer import Diagnostic
+from anastasia.verifier import ProofResult
 
 ROOT = Path(__file__).resolve().parent.parent
-DEMO = ROOT / "examples" / "demo.axiom"
-BROKEN = ROOT / "examples" / "broken.axiom"
+DEMO = ROOT / "examples" / "demo.anastasia"
+BROKEN = ROOT / "examples" / "broken.anastasia"
 
 
 def run_cli(args):
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
     return subprocess.run(
-        [sys.executable, "-m", "axiomc.cli", *args],
+        [sys.executable, "-m", "anastasia.cli", *args],
         capture_output=True, text=True, encoding="utf-8",
         cwd=str(ROOT), env=env,
     )
@@ -35,18 +35,18 @@ def run_cli(args):
 
 def test_from_typer():
     d = from_typer([Diagnostic(3, 7, "плохо", warning=False),
-                    Diagnostic(4, 1, "мелочь", warning=True)], "f.axiom")
-    assert d[0] == Diag("f.axiom", 3, 7, "error", "type", "плохо"), d[0]
+                    Diagnostic(4, 1, "мелочь", warning=True)], "f.anastasia")
+    assert d[0] == Diag("f.anastasia", 3, 7, "error", "type", "плохо"), d[0]
     assert d[1].severity == "warning" and d[1].source == "type", d[1]
     print("diagnostics: from_typer ok")
 
 
 def test_from_module_error():
     e = ModuleError("parse error: ожидалось ')'", 12, 4)
-    d = from_module_error(e, "f.axiom")
+    d = from_module_error(e, "f.anastasia")
     assert d[0].source == "parse" and d[0].line == 12 and d[0].col == 4, d[0]
     e2 = ModuleError("module not found: 'x'")
-    d2 = from_module_error(e2, "f.axiom")
+    d2 = from_module_error(e2, "f.anastasia")
     assert d2[0].source == "module" and d2[0].severity == "error", d2[0]
     print("diagnostics: from_module_error ok")
 
@@ -56,11 +56,11 @@ def test_from_verifier_and_json():
         ProofResult("ok_fn", True, "requires => ensures", (5, 1)),
         ProofResult("fact", False, "сохранность не доказана", (9, 1)),
     ]
-    d = from_verifier(results, "f.axiom")
+    d = from_verifier(results, "f.anastasia")
     assert len(d) == 1 and d[0].severity == "warning", d
     assert d[0].source == "verify" and d[0].line == 9, d[0]
     parsed = json.loads(to_json(d))
-    assert parsed == [{"file": "f.axiom", "line": 9, "col": 1,
+    assert parsed == [{"file": "f.anastasia", "line": 9, "col": 1,
                        "severity": "warning", "source": "verify",
                        "message": "fact: сохранность не доказана",
                        "detail": []}], parsed
@@ -74,7 +74,7 @@ def test_cli_check_json():
     assert items, items
     assert all(i["severity"] == "error" and i["source"] == "type"
                for i in items), items
-    assert all(i["line"] > 0 and i["file"].endswith("broken.axiom")
+    assert all(i["line"] > 0 and i["file"].endswith("broken.anastasia")
                for i in items), items
     print(f"diagnostics: check --json broken ok ({len(items)} ошибок)")
 
@@ -100,7 +100,7 @@ def test_cli_verify_json():
 
 def test_cli_parse_error_json():
     with tempfile.TemporaryDirectory() as tmp:
-        src = Path(tmp) / "bad.axiom"
+        src = Path(tmp) / "bad.anastasia"
         src.write_text("module bad\nfunc f( -> Int\n{\n}\n",
                        encoding="utf-8")
         proc = run_cli(["check", "--json", str(src)])
@@ -114,7 +114,7 @@ def test_cli_parse_error_json():
 def test_type_mismatch_with_hint():
     """type_mismatch_with_hint даёт автоматическую подсказку."""
     sys.path.insert(0, str(ROOT))
-    from axiomc.typer import TypeError_
+    from anastasia.typer import TypeError_
     # Числа — подсказка о явном преобразовании
     err = TypeError_.type_mismatch(
         1, 1, "Int", "Decimal", context={"привязка": "x"})

@@ -44,4 +44,4 @@ VM передаёт записи по ссылке и мутирует на ме
 ## Критерии
 
 - `python -X utf8 tools/run_tests.py` зелёный.
-- Коммит `B17.1: ...`, автор `Axiom Dev <dev@axiom.local>`.
+- Коммит `B17.1: ...`, автор `Anastasia Dev <dev@anastasia.local>`.

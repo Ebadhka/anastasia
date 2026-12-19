@@ -12,20 +12,20 @@ def run_check(code):
     """Запустить check CLI."""
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
     
-    with open(Path(ROOT) / "temp_test_opt.axiom", "w", encoding="utf-8") as f:
+    with open(Path(ROOT) / "temp_test_opt.anastasia", "w", encoding="utf-8") as f:
         f.write(code)
     
     try:
         result = subprocess.run(
-            [sys.executable, "-X", "utf8", "-m", "axiomc.cli", "check", 
-             str(Path(ROOT) / "temp_test_opt.axiom")],
+            [sys.executable, "-X", "utf8", "-m", "anastasia.cli", "check", 
+             str(Path(ROOT) / "temp_test_opt.anastasia")],
             capture_output=True, text=True, encoding="utf-8",
             cwd=str(ROOT), env=env,
         )
         return result
     finally:
-        if (Path(ROOT) / "temp_test_opt.axiom").exists():
-            (Path(ROOT) / "temp_test_opt.axiom").unlink()
+        if (Path(ROOT) / "temp_test_opt.anastasia").exists():
+            (Path(ROOT) / "temp_test_opt.anastasia").unlink()
 
 
 def test_inline_functions():

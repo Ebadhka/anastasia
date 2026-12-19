@@ -8,14 +8,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def run_axiom(src: str) -> str:
-    """Запустить Axiom-код и вернуть результат."""
+def run_anastasia(src: str) -> str:
+    """Запустить Anastasia-код и вернуть результат."""
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:
-        src_path = Path(tmp) / "test.axiom"
+        src_path = Path(tmp) / "test.anastasia"
         src_path.write_text(src, encoding="utf-8")
         proc = subprocess.run(
-            [sys.executable, "-m", "axiomc.cli", "run", str(src_path)],
+            [sys.executable, "-m", "anastasia.cli", "run", str(src_path)],
             capture_output=True, text=True, encoding="utf-8",
             cwd=str(ROOT),
         )
@@ -38,7 +38,7 @@ func main() -> Int
     return f(5)
 }
 """
-    result = run_axiom(src)
+    result = run_anastasia(src)
     assert result == "6", f"Ожидалось 6, получено {result}"
     print("✓ test_simple_lambda")
 
@@ -57,7 +57,7 @@ func main() -> Int
     return add(3, 4)
 }
 """
-    result = run_axiom(src)
+    result = run_anastasia(src)
     assert result == "7", f"Ожидалось 7, получено {result}"
     print("✓ test_lambda_two_params")
 
@@ -77,7 +77,7 @@ func main() -> Int
     return f(5)
 }
 """
-    result = run_axiom(src)
+    result = run_anastasia(src)
     assert result == "15", f"Ожидалось 15, получено {result}"
     print("✓ test_lambda_capture")
 
@@ -97,7 +97,7 @@ func main() -> Int
     return len(doubled);
 }
 """
-    result = run_axiom(src)
+    result = run_anastasia(src)
     assert result == "3", f"Ожидалось 3, получено {result}"
     print("✓ test_map")
 
@@ -117,7 +117,7 @@ func main() -> Int
     return len(evens);
 }
 """
-    result = run_axiom(src)
+    result = run_anastasia(src)
     assert result == "2", f"Ожидалось 2, получено {result}"
     print("✓ test_filter")
 
@@ -137,19 +137,19 @@ func main() -> Int
     return sum;
 }
 """
-    result = run_axiom(src)
+    result = run_anastasia(src)
     assert result == "15", f"Ожидалось 15, получено {result}"
     print("✓ test_fold")
 
 
 def check_lambda(src: str) -> None:
-    """Проверить тайпчекер Axiom-кода."""
+    """Проверить тайпчекер Anastasia-кода."""
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:
-        src_path = Path(tmp) / "test.axiom"
+        src_path = Path(tmp) / "test.anastasia"
         src_path.write_text(src, encoding="utf-8")
         proc = subprocess.run(
-            [sys.executable, "-m", "axiomc.cli", "check", str(src_path)],
+            [sys.executable, "-m", "anastasia.cli", "check", str(src_path)],
             capture_output=True, text=True, encoding="utf-8",
             cwd=str(ROOT),
         )

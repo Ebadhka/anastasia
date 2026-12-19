@@ -1,4 +1,4 @@
-"""Тесты доказательственного верификатора (axiomc/prover.py).
+"""Тесты доказательственного верификатора (anastasia/prover.py).
 
 Фрагмент: линейная арифметика целых + булевы связки; метод — КНФ + Фурье.
 Проверяем линейные формы, парсинг формул и доказательство obligations.
@@ -8,8 +8,8 @@ import os
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from axiomc.prover import prove, parse_formula, parse_lin, UnsupportedError
-from axiomc.ast import BinOp, Name, Literal, UnaryOp
+from anastasia.prover import prove, parse_formula, parse_lin, UnsupportedError
+from anastasia.ast import BinOp, Name, Literal, UnaryOp
 
 
 def test_parse_lin():
@@ -93,7 +93,7 @@ def test_prove_or_not():
 
 def test_prove_unsupported():
     # вызов функции — вне фрагмента, UnsupportedError
-    from axiomc.ast import Call
+    from anastasia.ast import Call
     call = Call("f", [Literal(1)])
     try:
         parse_formula(call)
@@ -105,7 +105,7 @@ def test_prove_unsupported():
 
 def test_unproven_obligation():
     """VerificationError.unproven_obligation — структурированная ошибка."""
-    from axiomc.verifier import VerificationError
+    from anastasia.verifier import VerificationError
     err = VerificationError.unproven_obligation(
         "fact", "result == a * b", attempted_proof="linear arithmetic failed")
     assert err.error_type == "unproven"

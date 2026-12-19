@@ -10,11 +10,11 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def check(src: str):
-    """Компилирует Axiom-модуль и возвращает (успех, diagnostics)."""
+    """Компилирует Anastasia-модуль и возвращает (успех, diagnostics)."""
     sys.path.insert(0, str(ROOT))
-    from axiomc.lexer import tokenize
-    from axiomc.parser import parse
-    from axiomc.typer import check_module
+    from anastasia.lexer import tokenize
+    from anastasia.parser import parse
+    from anastasia.typer import check_module
     lex = tokenize(src)
     mod = parse(lex.tokens, src)
     diags = check_module(mod)
@@ -24,9 +24,9 @@ def check(src: str):
 def test_structured_type_mismatch():
     """Структурированная ошибка содержит контекст 'что → почему → как'."""
     sys.path.insert(0, str(ROOT))
-    from axiomc.lexer import tokenize
-    from axiomc.parser import parse
-    from axiomc.typer import Typer, check_module
+    from anastasia.lexer import tokenize
+    from anastasia.parser import parse
+    from anastasia.typer import Typer, check_module
     src = """module test
 
 func main() -> Int
@@ -50,7 +50,7 @@ func main() -> Int
 def test_typed_errors_attribute():
     """У Typer есть список structured с TypeError_."""
     sys.path.insert(0, str(ROOT))
-    from axiomc.typer import Typer, TypeError_
+    from anastasia.typer import Typer, TypeError_
     t = Typer()
     assert hasattr(t, 'structured'), "У Typer должен быть атрибут structured"
     assert isinstance(t.structured, list), "structured должен быть списком"

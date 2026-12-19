@@ -3,9 +3,9 @@ import sys
 import time
 sys.path.insert(0, '.')
 
-from axiomc.rust import transpile
-from axiomc.parser import parse
-from axiomc.lexer import tokenize
+from anastasia.rust import transpile
+from anastasia.parser import parse
+from anastasia.lexer import tokenize
 
 
 def parse_source(source: str):

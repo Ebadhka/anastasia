@@ -1,14 +1,14 @@
 """Тест контрактов VM: инварианты циклов + requires/ensures ( smoke ).
 
 Прогоняет интерпретатор на модулях с корректными и нарушенными
-контрактами; ожидает конкретный результат или AxiomError.
+контрактами; ожидает конкретный результат или AnastasiaError.
 """
 import sys
 sys.path.insert(0, r"C:\Users\user\Desktop\OP")
 
-from axiomc.lexer import tokenize
-from axiomc.parser import parse, ParseError
-from axiomc.vm import AxiomError, interpret
+from anastasia.lexer import tokenize
+from anastasia.parser import parse, ParseError
+from anastasia.vm import AnastasiaError, interpret
 
 GOOD_INVARIANT = """
 module good_inv
@@ -166,7 +166,7 @@ def run(label: str, src: str, expect: object) -> int:
         return 1
     try:
         value = interpret(module)
-    except AxiomError as e:
+    except AnastasiaError as e:
         if expect == "error":
             print(f"ожидалась ошибка, получена: {e}")
             return 0

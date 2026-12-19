@@ -11,20 +11,20 @@ def run_check(code):
     """Запустить check CLI."""
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
     
-    with open(Path(ROOT) / "temp_test_lsp.axiom", "w", encoding="utf-8") as f:
+    with open(Path(ROOT) / "temp_test_lsp.anastasia", "w", encoding="utf-8") as f:
         f.write(code)
     
     try:
         result = subprocess.run(
-            [sys.executable, "-X", "utf8", "-m", "axiomc.cli", "check", 
-             str(Path(ROOT) / "temp_test_lsp.axiom")],
+            [sys.executable, "-X", "utf8", "-m", "anastasia.cli", "check", 
+             str(Path(ROOT) / "temp_test_lsp.anastasia")],
             capture_output=True, text=True, encoding="utf-8",
             cwd=str(ROOT), env=env,
         )
         return result
     finally:
-        if (Path(ROOT) / "temp_test_lsp.axiom").exists():
-            (Path(ROOT) / "temp_test_lsp.axiom").unlink()
+        if (Path(ROOT) / "temp_test_lsp.anastasia").exists():
+            (Path(ROOT) / "temp_test_lsp.anastasia").unlink()
 
 
 def test_lsp_completion():

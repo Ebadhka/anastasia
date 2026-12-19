@@ -9,16 +9,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def compile_axiom(src: str) -> tuple[bool, str]:
-    """Компилирует Axiom-модуль и возвращает (успех, вывод)."""
+def compile_anastasia(src: str) -> tuple[bool, str]:
+    """Компилирует Anastasia-модуль и возвращает (успех, вывод)."""
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:
-        src_path = Path(tmp) / "test.axiom"
+        src_path = Path(tmp) / "test.anastasia"
         src_path.write_text(src, encoding="utf-8")
         env = os.environ.copy()
         env["PYTHONIOENCODING"] = "utf-8"
         proc = subprocess.run(
-            [sys.executable, "-m", "axiomc.cli", "check", str(src_path)],
+            [sys.executable, "-m", "anastasia.cli", "check", str(src_path)],
             capture_output=True, text=True, encoding="utf-8",
             cwd=str(ROOT), env=env,
         )
@@ -38,7 +38,7 @@ func identity<T>(x: T) -> T
     return x
 }
 """
-    ok, output = compile_axiom(src)
+    ok, output = compile_anastasia(src)
     assert ok, f"Дженерик-функция должна компилироваться: {output}"
     print("✓ test_generic_function")
 
@@ -65,7 +65,7 @@ func main() -> Int
     return n
 }
 """
-    ok, output = compile_axiom(src)
+    ok, output = compile_anastasia(src)
     assert ok, f"Вызов дженерик-функции должен компилироваться: {output}"
     print("✓ test_generic_call")
 
@@ -83,7 +83,7 @@ func first<T, U>(a: T, b: U) -> T
     return a
 }
 """
-    ok, output = compile_axiom(src)
+    ok, output = compile_anastasia(src)
     assert ok, f"Функция с несколькими дженериками должна компилироваться: {output}"
     print("✓ test_multiple_generics")
 
@@ -110,7 +110,7 @@ func main() -> Int
     return n
 }
 """
-    ok, output = compile_axiom(src)
+    ok, output = compile_anastasia(src)
     assert ok, f"identity(42) должна быть выведена как Int: {output}"
     print("✓ test_generic_return_type")
 
@@ -137,7 +137,7 @@ func main() -> Int
     return n
 }
 """
-    ok, output = compile_axiom(src)
+    ok, output = compile_anastasia(src)
     assert ok, f"identity(42) -> Int должна компилироваться: {output}"
     print("✓ test_generic_wrong_type ( Int OK)")
 
@@ -167,7 +167,7 @@ func main() -> Int
     return outer(xs)
 }
 """
-    ok, output = compile_axiom(src)
+    ok, output = compile_anastasia(src)
     assert ok, f"Вложенный дженерик должен компилироваться: {output}"
     print("✓ test_nested_generic")
 
@@ -196,7 +196,7 @@ func main() -> Int
     return n
 }
 """
-    ok, output = compile_axiom(src)
+    ok, output = compile_anastasia(src)
     assert ok, f"let n: Int = identity(42) должен компилироваться: {output}"
     print("✓ test_generic_let_annotation")
 
@@ -223,7 +223,7 @@ func main() -> Bool
     return b
 }
 """
-    ok, output = compile_axiom(src)
+    ok, output = compile_anastasia(src)
     assert not ok, f"let b: Bool = identity(42) должен давать ошибку: {output}"
     print("✓ test_generic_let_wrong_type")
 

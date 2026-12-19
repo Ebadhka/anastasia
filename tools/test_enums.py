@@ -1,4 +1,4 @@
-"""Тесты enum/struct: Axiom -> VM (эталон) и Axiom -> Rust -> rustc (бэкенд).
+"""Тесты enum/struct: Anastasia -> VM (эталон) и Anastasia -> Rust -> rustc (бэкенд).
 
 Каждый кейс: парсим исходник, исполняем VM, транслируем в Rust, компилируем
 rustc'ом и сравниваем вывод с VM. Расхождение или ошибка компиляции — фейл.
@@ -10,10 +10,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from axiomc.lexer import tokenize
-from axiomc.parser import parse
-from axiomc.vm import AxiomError, interpret
-from axiomc.rust import transpile
+from anastasia.lexer import tokenize
+from anastasia.parser import parse
+from anastasia.vm import AnastasiaError, interpret
+from anastasia.rust import transpile
 
 
 def load_source(src: str):
@@ -26,7 +26,7 @@ def load_source(src: str):
 def vm_output(module) -> str:
     try:
         return str(interpret(module))
-    except AxiomError as e:
+    except AnastasiaError as e:
         raise SystemExit(f"VM error: {e}")
 
 
@@ -66,7 +66,7 @@ def check(name: str, src: str) -> None:
 def check_fail(name: str, src: str) -> None:
     """Ожидаем отказ и от VM, и от Rust-бинаря (нарушение инварианта типа).
 
-    VM бросает AxiomError при создании некорректного значения; Rust-бинарь
+    VM бросает AnastasiaError при создании некорректного значения; Rust-бинарь
     паникует на assert! в сгенерированном конструкторе `new` (паритет
     рантайм-проверки инварианта). Компиляция при этом обязана пройти.
     """
@@ -76,7 +76,7 @@ def check_fail(name: str, src: str) -> None:
     print(rust_src)
     try:
         value = interpret(module)
-    except AxiomError as e:
+    except AnastasiaError as e:
         print(f"VM ожидаемо упала: {e}")
     else:
         raise SystemExit(f"FAIL ({name}): VM не упала, значение {value!r}")

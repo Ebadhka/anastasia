@@ -6,24 +6,24 @@ import subprocess
 from pathlib import Path
 sys.path.insert(0, '.')
 
-from axiomc.parser import parse
-from axiomc.lexer import tokenize
-from axiomc.rust import transpile
-from axiomc.vm import interpret
+from anastasia.parser import parse
+from anastasia.lexer import tokenize
+from anastasia.rust import transpile
+from anastasia.vm import interpret
 
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def compile_axiom(src: str) -> tuple[bool, str]:
-    """Компилирует Axiom-модуль и возвращает (успех, вывод)."""
+def compile_anastasia(src: str) -> tuple[bool, str]:
+    """Компилирует Anastasia-модуль и возвращает (успех, вывод)."""
     with tempfile.TemporaryDirectory() as tmp:
-        src_path = Path(tmp) / "test.axiom"
+        src_path = Path(tmp) / "test.anastasia"
         src_path.write_text(src, encoding="utf-8")
         env = os.environ.copy()
         env["PYTHONIOENCODING"] = "utf-8"
         proc = subprocess.run(
-            [sys.executable, "-m", "axiomc.cli", "check", str(src_path)],
+            [sys.executable, "-m", "anastasia.cli", "check", str(src_path)],
             capture_output=True, text=True, encoding="utf-8",
             cwd=str(ROOT), env=env,
         )
@@ -51,7 +51,7 @@ func main() -> Unit
     return
 }
 '''
-    ok, output = compile_axiom(source)
+    ok, output = compile_anastasia(source)
     assert ok, f"Async модуль должен компилироваться: {output}"
     print("✓ Тест полного цикла компиляции async пройден")
 
@@ -69,7 +69,7 @@ async func check_value(x: Int) -> Int
     return x * 2
 }
 '''
-    ok, output = compile_axiom(source)
+    ok, output = compile_anastasia(source)
     assert ok, f"Async с верификатором должен компилироваться: {output}"
     print("✓ Тест async с верификатором пройден")
 

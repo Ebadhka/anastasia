@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Снимки кодогенерации (golden-тесты): Axiom -> Rust должен быть стабилен.
+"""Снимки кодогенерации (golden-тесты): Anastasia -> Rust должен быть стабилен.
 
 Каждый пример транслируется в Rust и сравнивается с эталонным снимком в
 tools/golden/<name>.rs. Расхождение — фейл (регрессия кодогенерации).
@@ -14,15 +14,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from axiomc.lexer import tokenize
-from axiomc.parser import parse
-from axiomc.rust import transpile
+from anastasia.lexer import tokenize
+from anastasia.parser import parse
+from anastasia.rust import transpile
 
 GOLDEN_DIR = ROOT / "tools" / "golden"
-EXAMPLES = ["demo.axiom", "indexing.axiom", "ranges.axiom", "indexing_str.axiom"]
+EXAMPLES = ["demo.anastasia", "indexing.anastasia", "ranges.anastasia", "indexing_str.anastasia"]
 
 
-def load_axiom(path: Path):
+def load_anastasia(path: Path):
     res = tokenize(path.read_text(encoding="utf-8"))
     if res.errors:
         raise SystemExit(f"lex errors in {path.name}: {res.errors}")
@@ -33,7 +33,7 @@ def run(update: bool) -> int:
     failed = []
     for name in EXAMPLES:
         src_path = ROOT / "examples" / name
-        module = load_axiom(src_path)
+        module = load_anastasia(src_path)
         rust = transpile(module)
         golden_path = GOLDEN_DIR / (src_path.stem + ".rs")
         if update or not golden_path.exists():

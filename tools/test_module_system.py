@@ -11,20 +11,20 @@ def run_check(code):
     """Запустить check CLI."""
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
     
-    with open(Path(ROOT) / "temp_test_mod.axiom", "w", encoding="utf-8") as f:
+    with open(Path(ROOT) / "temp_test_mod.anastasia", "w", encoding="utf-8") as f:
         f.write(code)
     
     try:
         result = subprocess.run(
-            [sys.executable, "-X", "utf8", "-m", "axiomc.cli", "check", 
-             str(Path(ROOT) / "temp_test_mod.axiom")],
+            [sys.executable, "-X", "utf8", "-m", "anastasia.cli", "check", 
+             str(Path(ROOT) / "temp_test_mod.anastasia")],
             capture_output=True, text=True, encoding="utf-8",
             cwd=str(ROOT), env=env,
         )
         return result
     finally:
-        if (Path(ROOT) / "temp_test_mod.axiom").exists():
-            (Path(ROOT) / "temp_test_mod.axiom").unlink()
+        if (Path(ROOT) / "temp_test_mod.anastasia").exists():
+            (Path(ROOT) / "temp_test_mod.anastasia").unlink()
 
 
 def test_namespaces():
@@ -85,8 +85,8 @@ def test_cyclic_import_detection():
     # Создаём два модуля с циклическим импортом
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:
-        mod_a = Path(tmp) / "mod_a.axiom"
-        mod_b = Path(tmp) / "mod_b.axiom"
+        mod_a = Path(tmp) / "mod_a.anastasia"
+        mod_b = Path(tmp) / "mod_b.anastasia"
         
         mod_a.write_text("""
 module mod_a
@@ -115,7 +115,7 @@ func from_b() -> Int
 """, encoding="utf-8")
         
         # Модуль с циклическим импортом
-        main_src = Path(tmp) / "main.axiom"
+        main_src = Path(tmp) / "main.anastasia"
         main_src.write_text("""
 module main
 
@@ -133,7 +133,7 @@ func main() -> Int
         env = os.environ.copy()
         env["PYTHONIOENCODING"] = "utf-8"
         proc = subprocess.run(
-            [sys.executable, "-X", "utf8", "-m", "axiomc.cli", "check", 
+            [sys.executable, "-X", "utf8", "-m", "anastasia.cli", "check", 
              str(main_src)],
             capture_output=True, text=True, encoding="utf-8",
             cwd=tmp, env=env,
@@ -151,7 +151,7 @@ def test_selective_import_internal():
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        mathmod = tmp / "mathmod.axiom"
+        mathmod = tmp / "mathmod.anastasia"
         mathmod.write_text("""
 module mathmod
 
@@ -172,7 +172,7 @@ func triple(x: Int) -> Int
 }
 """, encoding="utf-8")
 
-        bad = tmp / "bad.axiom"
+        bad = tmp / "bad.anastasia"
         bad.write_text("""
 module app
 
@@ -190,7 +190,7 @@ func main() -> Int
         env = os.environ.copy()
         env["PYTHONPATH"] = str(ROOT)
         proc = subprocess.run(
-            [sys.executable, "-X", "utf8", "-m", "axiomc.cli", "check",
+            [sys.executable, "-X", "utf8", "-m", "anastasia.cli", "check",
              str(bad)],
             capture_output=True, text=True, encoding="utf-8",
             cwd=str(tmp), env=env,
@@ -207,7 +207,7 @@ def test_selective_import():
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        mathmod = tmp / "mathmod.axiom"
+        mathmod = tmp / "mathmod.anastasia"
         mathmod.write_text("""
 module mathmod
 
@@ -228,7 +228,7 @@ func triple(x: Int) -> Int
 }
 """, encoding="utf-8")
 
-        app = tmp / "app.axiom"
+        app = tmp / "app.anastasia"
         app.write_text("""
 module app
 
@@ -247,7 +247,7 @@ func main() -> Int
         env = os.environ.copy()
         env["PYTHONPATH"] = str(ROOT)
         proc = subprocess.run(
-            [sys.executable, "-X", "utf8", "-m", "axiomc.cli", "check",
+            [sys.executable, "-X", "utf8", "-m", "anastasia.cli", "check",
              str(app)],
             capture_output=True, text=True, encoding="utf-8",
             cwd=str(tmp), env=env,
@@ -255,7 +255,7 @@ func main() -> Int
         assert proc.returncode == 0, f"selective import: {proc.stderr}"
 
         # А без triple — ошибка «не найдено имя».
-        bad = tmp / "bad.axiom"
+        bad = tmp / "bad.anastasia"
         bad.write_text("""
 module app
 
@@ -270,7 +270,7 @@ func main() -> Int
 }
 """, encoding="utf-8")
         proc_bad = subprocess.run(
-            [sys.executable, "-X", "utf8", "-m", "axiomc.cli", "check",
+            [sys.executable, "-X", "utf8", "-m", "anastasia.cli", "check",
              str(bad)],
             capture_output=True, text=True, encoding="utf-8",
             cwd=str(tmp), env=env,

@@ -1,5 +1,5 @@
 // bench: realistic program — чистые функции, generics, контракты
-// Axiom -> Rust -> нативный бинарник
+// Anastasia -> Rust -> нативный бинарник
 
 module bench
 

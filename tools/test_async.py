@@ -9,16 +9,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def compile_axiom(src: str) -> tuple[bool, str]:
-    """Компилирует Axiom-модуль и возвращает (успех, вывод)."""
+def compile_anastasia(src: str) -> tuple[bool, str]:
+    """Компилирует Anastasia-модуль и возвращает (успех, вывод)."""
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:
-        src_path = Path(tmp) / "test.axiom"
+        src_path = Path(tmp) / "test.anastasia"
         src_path.write_text(src, encoding="utf-8")
         env = os.environ.copy()
         env["PYTHONIOENCODING"] = "utf-8"
         proc = subprocess.run(
-            [sys.executable, "-m", "axiomc.cli", "check", str(src_path)],
+            [sys.executable, "-m", "anastasia.cli", "check", str(src_path)],
             capture_output=True, text=True, encoding="utf-8",
             cwd=str(ROOT), env=env,
         )
@@ -38,7 +38,7 @@ async func fetch_data(url: Str) -> Str
     return "data"
 }
 """
-    ok, output = compile_axiom(src)
+    ok, output = compile_anastasia(src)
     assert ok, f"async func должна компилироваться: {output}"
     print("✓ test_async_func")
 
@@ -65,7 +65,7 @@ func compute() -> Int
     return 42
 }
 """
-    ok, output = compile_axiom(src)
+    ok, output = compile_anastasia(src)
     assert ok, f"await должен компилироваться: {output}"
     print("✓ test_await_expr")
 
@@ -83,7 +83,7 @@ async func simple() -> Int
     return 10
 }
 """
-    ok, output = compile_axiom(src)
+    ok, output = compile_anastasia(src)
     assert ok, f"async func без await должна компилироваться: {output}"
     print("✓ test_async_without_await")
 
@@ -101,7 +101,7 @@ func compute() -> Int
     return await 42
 }
 """
-    ok, output = compile_axiom(src)
+    ok, output = compile_anastasia(src)
     assert not ok, f"await вне async должен давать ошибку: {output}"
     assert "async" in output.lower() or "await" in output.lower(), \
         f"Ожидалось упоминание async/await: {output}"
@@ -130,7 +130,7 @@ func compute() -> Int
     return 42
 }
 """
-    ok, output = compile_axiom(src)
+    ok, output = compile_anastasia(src)
     assert ok, f"await должен компилироваться: {output}"
     print("✓ test_await_typed")
 
@@ -158,7 +158,7 @@ func compute() -> Int
     return 42
 }
 """
-    ok, output = compile_axiom(src)
+    ok, output = compile_anastasia(src)
     assert ok, f"await должен компилироваться: {output}"
     print("✓ test_await_typed_inside_async")
 
@@ -185,7 +185,7 @@ func compute() -> Int
     return x
 }
 """
-    ok, output = compile_axiom(src)
+    ok, output = compile_anastasia(src)
     assert not ok, f"вызов async из синхронного должен давать ошибку: {output}"
     assert "async" in output.lower(), \
         f"Ожидалось упоминание async: {output}"

@@ -9,16 +9,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def compile_axiom(src: str) -> tuple[bool, str]:
-    """Скомпилировать Axiom-код."""
+def compile_anastasia(src: str) -> tuple[bool, str]:
+    """Скомпилировать Anastasia-код."""
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:
-        src_path = Path(tmp) / "test.axiom"
+        src_path = Path(tmp) / "test.anastasia"
         src_path.write_text(src, encoding="utf-8")
         env = os.environ.copy()
         env["PYTHONIOENCODING"] = "utf-8"
         proc = subprocess.run(
-            [sys.executable, "-m", "axiomc.cli", "check", str(src_path)],
+            [sys.executable, "-m", "anastasia.cli", "check", str(src_path)],
             capture_output=True, text=True, encoding="utf-8",
             cwd=str(ROOT), env=env,
         )
@@ -34,7 +34,7 @@ trait Eq {
   predicate equals(self, other) { self == other }
 }
 """
-    ok, output = compile_axiom(src)
+    ok, output = compile_anastasia(src)
     assert ok, f"Не компилируется: {output}"
     print("✓ test_trait_compilation")
 
@@ -49,7 +49,7 @@ trait Eq {
   predicate not_equals(self, other) { !(self == other) }
 }
 """
-    ok, output = compile_axiom(src)
+    ok, output = compile_anastasia(src)
     assert ok, f"Не компилируется: {output}"
     print("✓ test_trait_predicate_body")
 
@@ -79,7 +79,7 @@ func main() -> Int
     return 42
 }
 """
-    ok, output = compile_axiom(src)
+    ok, output = compile_anastasia(src)
     assert ok, f"Не компилируется: {output}"
     print("✓ test_trait_verify (компиляция)")
 

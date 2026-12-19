@@ -1,4 +1,4 @@
-"""Минимальный LSP-сервер Axiom (stdio, JSON-RPC 2.0) — B14.2.
+"""Минимальный LSP-сервер Anastasia (stdio, JSON-RPC 2.0) — B14.2.
 
 Редакторская интеграция: диагностики с позициями для открытого документа.
 Поддерживаются:
@@ -10,9 +10,9 @@
 
 Импорты в режиме редактора не разрешаются: диагностика строится только
 по тексту открытого документа (загрузка через `loader` — отдельная
-команда `axiomc check`).
+команда `anastasia check`).
 
-Запуск: `python -m axiomc.cli lsp` (stdio).
+Запуск: `python -m anastasia.cli lsp` (stdio).
 """
 from __future__ import annotations
 
@@ -117,7 +117,7 @@ _INITIALIZE_RESULT = {
             "triggerCharacters": ["."],
         },
     },
-    "serverInfo": {"name": "axiomc-lsp", "version": "0.1"},
+    "serverInfo": {"name": "anastasia-lsp", "version": "0.1"},
 }
 
 
@@ -133,7 +133,7 @@ def _document_text(params: dict) -> tuple:
     return uri, text or ""
 
 
-# Ключевые слова языка Axiom для автодополнения.
+# Ключевые слова языка Anastasia для автодополнения.
 _KEYWORDS = [
     "func", "return", "let", "var", "if", "else", "while", "invariant",
     "for", "match", "effects", "requires", "ensures", "Pure", "IO",

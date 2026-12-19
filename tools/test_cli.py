@@ -12,13 +12,13 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DEMO = ROOT / "examples" / "demo.axiom"
+DEMO = ROOT / "examples" / "demo.anastasia"
 
 
 def run_cli(args):
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
     return subprocess.run(
-        [sys.executable, "-m", "axiomc.cli", *args],
+        [sys.executable, "-m", "anastasia.cli", *args],
         capture_output=True, text=True, encoding="utf-8",
         cwd=str(ROOT), env=env,
     )
@@ -70,7 +70,7 @@ func nonneg(n: Int) -> Int
 }
 """
     with tempfile.TemporaryDirectory() as tmp:
-        src = Path(tmp) / "ok.axiom"
+        src = Path(tmp) / "ok.anastasia"
         src.write_text(proven_src, encoding="utf-8")
         proc = run_cli(["verify", str(src)])
         if proc.returncode != 0 or "доказано 1, неизвестно 0" not in proc.stdout:

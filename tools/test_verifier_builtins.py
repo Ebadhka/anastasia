@@ -9,16 +9,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def run_axiom(src: str) -> str:
-    """Запустить Axiom-код и вернуть результат."""
+def run_anastasia(src: str) -> str:
+    """Запустить Anastasia-код и вернуть результат."""
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:
-        src_path = Path(tmp) / "test.axiom"
+        src_path = Path(tmp) / "test.anastasia"
         src_path.write_text(src, encoding="utf-8")
         env = os.environ.copy()
         env["PYTHONIOENCODING"] = "utf-8"
         proc = subprocess.run(
-            [sys.executable, "-m", "axiomc.cli", "verify", str(src_path)],
+            [sys.executable, "-m", "anastasia.cli", "verify", str(src_path)],
             capture_output=True, text=True, encoding="utf-8",
             cwd=str(ROOT), env=env,
         )
@@ -42,7 +42,7 @@ func main() -> Int
     return len(doubled);
 }
 """
-    result = run_axiom(src)
+    result = run_anastasia(src)
     assert "доказано 1" in result, f"Ожидалось доказательство, получено: {result}"
     print("✓ test_builtin_map")
 
@@ -62,7 +62,7 @@ func main() -> Int
     return len(evens);
 }
 """
-    result = run_axiom(src)
+    result = run_anastasia(src)
     assert "доказано 1" in result, f"Ожидалось доказательство, получено: {result}"
     print("✓ test_builtin_filter")
 
@@ -82,7 +82,7 @@ func main() -> Int
     return sum;
 }
 """
-    result = run_axiom(src)
+    result = run_anastasia(src)
     assert "доказано 1" in result, f"Ожидалось доказательство, получено: {result}"
     print("✓ test_builtin_fold")
 

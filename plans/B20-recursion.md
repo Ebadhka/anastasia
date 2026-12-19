@@ -40,7 +40,7 @@
 ## Критерии
 
 - `python -X utf8 tools/run_tests.py` зелёный.
-- Коммит `B20.1: ...`, автор `Axiom Dev <dev@axiom.local>`.
+- Коммит `B20.1: ...`, автор `Anastasia Dev <dev@anastasia.local>`.
 
 ## Границы (что не поддерживается)
 

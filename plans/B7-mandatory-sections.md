@@ -8,7 +8,7 @@ docs/02-syntax.md §5: сигнатура функции = типы + эффек
 чистыми и контракты пустыми.
 
 ## План (выполнено)
-1. [x] `axiomc/typer.py`: проверка секций включена по умолчанию
+1. [x] `anastasia/typer.py`: проверка секций включена по умолчанию
    (`check_module(..., require_sections=True)`); диагностики:
    `функция '<name>': обязательна секция effects:`
    `функция '<name>': обязательна секция requires:`
@@ -17,10 +17,10 @@ docs/02-syntax.md §5: сигнатура функции = типы + эффек
    других подсистем (тайпер-кейсы, система эффектов); CLI `check` всегда
    вызывает строгий режим по умолчанию.
 3. [x] Примеры приведены к канону:
-   - `examples/lexer.axiom` — все 7 функций;
-   - `examples/broken.axiom`, `examples/broken_range.axiom` — секции есть,
+   - `examples/lexer.anastasia` — все 7 функций;
+   - `examples/broken.anastasia`, `examples/broken_range.anastasia` — секции есть,
      намеренные ошибки типов сохранены;
-   - `examples/indexing_str.axiom` — секции есть, golden обновлён
+   - `examples/indexing_str.anastasia` — секции есть, golden обновлён
      (`requires`/`ensures` теперь эмитятся как assert'ы).
 4. [x] Тесты:
    - `tools/test_typer.py` — 5 строгих кейсов (все секции отсутствуют;
@@ -38,8 +38,8 @@ docs/02-syntax.md §5: сигнатура функции = типы + эффек
 
 ## Примечания
 - Ослабление только в API чекера для тестов; пользовательские входы
-  (`axiomc check`) не могут его отключить.
+  (`anastasia check`) не могут его отключить.
 - Секции уже участвовали в эмиссии Rust (`assert!`/`debug_assert!`),
-  поэтому канонизация `indexing_str.axiom` изменила golden-снимок.
+  поэтому канонизация `indexing_str.anastasia` изменила golden-снимок.
 - Обязательный `-> ReturnType` и `import` остаются отдельными разрывами;
   дженерики (B3) по-прежнему отложены.

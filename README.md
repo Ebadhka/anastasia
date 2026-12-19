@@ -1,4 +1,4 @@
-# Axiom
+# Anastasia
 
 > **Всё явно. Всё доказуемо.**
 > Язык, спроектированный для авторства ИИ и машинной верификации,
@@ -9,7 +9,7 @@
 ## Идея в одном абзаце
 
 Классические языки оптимизированы под модель «человек печатает → IDE помогает → человек читает».
-Axiom оптимизирован под новую модель: **ИИ генерирует → машина проверяет → человек проектирует и ревьюит**.
+Anastasia оптимизирован под новую модель: **ИИ генерирует → машина проверяет → человек проектирует и ревьюит**.
 
 В этой модели «дорогие» для человека вещи (полные аннотации типов, декларации эффектов,
 контракты, канонические формы вместо сахара) перестают быть платой — они почти бесплатны
@@ -42,7 +42,7 @@ Axiom оптимизирован под новую модель: **ИИ гене
 ```
 OP/
 ├── README.md                  ← этот файл
-├── axiomc/                    ← прототип компилятора (Python)
+├── anastasia/                    ← прототип компилятора (Python)
 │   ├── lexer.py               ← токены с позициями (line, col)
 │   ├── parser.py              ← токенный поток → AST (рекурсивный спуск)
 │   ├── ast.py                 ← узлы AST + TypeRef, паттерны match
@@ -56,15 +56,15 @@ OP/
 │   ├── lsp.py                 ← LSP-сервер для редакторов (stdio JSON-RPC)
 │   └── cli.py                 ← команды run / rust / check / verify / lsp
 ├── examples/
-│   ├── demo.axiom             ← демонстрационная программа
-│   ├── ranges.axiom           ← диапазоны `a..b` (включительные)
-│   ├── indexing.axiom         ← индексация: вектор и арифметика
-│   ├── indexing_str.axiom     ← индексация: строки
-│   ├── broken.axiom           ← модуль с намеренными ошибками (для check)
-│   ├── broken_range.axiom     ← модуль с ошибками в диапазонах (для check)
-│   ├── money.axiom            ← доменный модуль для примера импорта
-│   ├── main.axiom             ← программа с `import money` (см. loader)
-│   └── lexer.axiom            ← самодостаточный лексер на Axiom
+│   ├── demo.anastasia             ← демонстрационная программа
+│   ├── ranges.anastasia           ← диапазоны `a..b` (включительные)
+│   ├── indexing.anastasia         ← индексация: вектор и арифметика
+│   ├── indexing_str.anastasia     ← индексация: строки
+│   ├── broken.anastasia           ← модуль с намеренными ошибками (для check)
+│   ├── broken_range.anastasia     ← модуль с ошибками в диапазонах (для check)
+│   ├── money.anastasia            ← доменный модуль для примера импорта
+│   ├── main.anastasia             ← программа с `import money` (см. loader)
+│   └── lexer.anastasia            ← самодостаточный лексер на Anastasia
 ├── tools/
 │   ├── run_tests.py           ← запуск всех тестов (tools/test_*.py)
 │   ├── test_cli.py            ← смоук CLI: check / run / rust / verify
@@ -78,9 +78,9 @@ OP/
 │   ├── test_indexing.py       ← тест индексации: VM vs Rust + чекер
 │   ├── test_option_match.py   ← матчинг Option: Some/None (VM)
 │   ├── test_prover.py         ← ядро верификатора: линейные формы, prove()
-│   ├── test_selfhost_lexer.py ← VM-лексер vs эталонный axiomc.lexer
+│   ├── test_selfhost_lexer.py ← VM-лексер vs эталонный anastasia.lexer
 │   ├── test_typer.py          ← тесты статического чекера
-│   ├── test_verifier.py       ← обязательства: result/old, инварианты, demo.axiom
+│   ├── test_verifier.py       ← обязательства: result/old, инварианты, demo.anastasia
 │   ├── test_modules.py        ← модули/import: слияние AST, ошибки, VM==Rust
 │   └── test_vm_contracts.py   ← смоук рантайм-контрактов VM (old/инварианты)
 └── docs/
@@ -101,13 +101,13 @@ OP/
   - [x] `04-contracts.md` — контракты
   - [x] `05-verification.md` — модель верификации
 - [x] Фаза 2 — прототип (готов)
-  - [x] Лексер, парсер, AST (`axiomc/lexer.py`, `parser.py`, `ast.py`)
-  - [x] Интерпретатор ядра — VM (`axiomc/vm.py`)
+  - [x] Лексер, парсер, AST (`anastasia/lexer.py`, `parser.py`, `ast.py`)
+  - [x] Интерпретатор ядра — VM (`anastasia/vm.py`)
   - [x] Диапазоны `a..b` — включительные (парсер, VM, Rust `a..=b`, чекер)
   - [x] enum/type (синоним `struct`) и паттерны `match` (парсер, VM, Rust-бэкенд, чекер)
   - [x] Option/Result как встроенные enum-типы с юнит- и payload-вариантами
-  - [x] Статическая проверка типов и множеств эффектов (`axiomc/typer.py`)
-  - [x] Трансляция в Rust (`axiomc/rust.py`), сверка с VM
+  - [x] Статическая проверка типов и множеств эффектов (`anastasia/typer.py`)
+  - [x] Трансляция в Rust (`anastasia/rust.py`), сверка с VM
   - [x] Рантайм-проверка контрактов: requires/ensures, инварианты циклов и типов (VM)
   - [x] Мутабельность привязок (`let`/`var`/параметры) и `old(...)` в ensures
         (тайпер, VM, Rust-бэкенд)
@@ -120,83 +120,83 @@ OP/
         (тайпер, docs 02 §1)
   - [x] Предикаты `requires` / `ensures` обязаны быть Bool
         (тайпер, docs 04 §2.1–2.2)
-  - [x] CLI `run` / `rust` / `check` / `verify` / `lsp` (`axiomc/cli.py`)
-  - [x] Модули и `import` — слияние AST в загрузчике (`axiomc/loader.py`, docs 02 §3)
+  - [x] CLI `run` / `rust` / `check` / `verify` / `lsp` (`anastasia/cli.py`)
+  - [x] Модули и `import` — слияние AST в загрузчике (`anastasia/loader.py`, docs 02 §3)
   - [x] Rust-бэкенд: `ensures` на каждом пути возврата функции, включая
-        ранние `return` и fall-through (`axiomc/rust.py`)
-  - [~] Частичная самодостаточность — пример-лексер на Axiom (`examples/lexer.axiom`),
+        ранние `return` и fall-through (`anastasia/rust.py`)
+  - [~] Частичная самодостаточность — пример-лексер на Anastasia (`examples/lexer.anastasia`),
         семантика совпадает с эталонной (`tools/test_selfhost_lexer.py`)
   - [x] Доказательственный верификатор смысловых предикатов
-        (`axiomc/verifier.py`, CLI `verify`: requires/ensures, result/old,
+        (`anastasia/verifier.py`, CLI `verify`: requires/ensures, result/old,
         инварианты циклов; линейная арифметика + Фурье–Моцкин)
   - [x] Вызовы функций с контрактами: `requires` на местах вызова и
         факты `ensures` о результате (модульное доказательство,
-        `axiomc/verifier.py`)
+        `anastasia/verifier.py`)
   - [x] Инварианты доменных типов статически: обязательство при
         конструировании `T { ... }`, доступ к `Int`-полям записей
-        (`axiomc/verifier.py`; `examples/money.axiom` доказан целиком)
+        (`anastasia/verifier.py`; `examples/money.anastasia` доказан целиком)
   - [x] Мутация полей `m.f = e` в верификаторе: обновление пост-состояния
         и повторная проверка инварианта типа (алиасинг и мутирующие вызовы —
-        честный `unknown`; `axiomc/verifier.py`)
+        честный `unknown`; `anastasia/verifier.py`)
   - [x] Деление/остаток `n / k`, `n % k` при целом `k` в линейном
-        фрагменте (аксиома усечения к нулю; звук над ℚ; `axiomc/verifier.py`)
+        фрагменте (аксиома усечения к нулю; звук над ℚ; `anastasia/verifier.py`)
   - [x] Ветвление `if`/`else` (path-sensitivity): каждая ветвь — путь
         исполнения со своими фактами, проверяются оба `ensures`
-        (`axiomc/verifier.py`)
+        (`anastasia/verifier.py`)
   - [x] Рекурсия: детекция циклов графа вызовов; рекурсивные функции без
         аннотации `measure` — честный `unknown`, контракты рекурсии не
-        предполагаются циклично (`axiomc/verifier.py`)
+        предполагаются циклично (`anastasia/verifier.py`)
   - [x] Индукция по рекурсии (B21): аннотация `measure: m` — разворачивание
         одного шага: убывание меры `m(a) < m(p)` на каждом рекурсивном
         вызове, IH-контракт как факт места вызова, неотрицательность меры —
-        отдельная FM-цель (`axiomc/verifier.py`)
+        отдельная FM-цель (`anastasia/verifier.py`)
   - [x] Взаимная рекурсия (B22): индукционная рамка по SCC-группе — у всех
         функций группы совпадающая `measure` (B23: с точностью до
         переименования параметров), вызовы внутри группы законны при
         убывающей общей мере; несовпадение мер — честный `unknown`
-        (`axiomc/verifier.py`)
+        (`anastasia/verifier.py`)
   - [x] Лексикографическая мера (B24): `measure` — кортеж компонент
         `measure: m1, m2, …`; убывание на вызове лексикографическое
         (старшая компонента приоритетнее), неотрицательность — по каждой
         компоненте; покрывает `ackermann` с несколькими убывающими
-        аргументами (`axiomc/verifier.py`)
+        аргументами (`anastasia/verifier.py`)
   - [x] Арность меры (B25): общая мера SCC-группы сравнивается по реально
         используемым именам, поэтому аккумулятор (`even(n)` ↔ `odd(n, acc)`)
         не мешает общей мере; разные меры при разных арностях — честный
-        `unknown` (`axiomc/verifier.py`)
+        `unknown` (`anastasia/verifier.py`)
   - [x] Ветвление внутри цикла (B26): один виток обходится набором путей,
         сохранность инварианта — цель на каждый путь; вызовы видят условия
-        своей ветви; `if/else` в теле цикла доказуем (`axiomc/verifier.py`)
+        своей ветви; `if/else` в теле цикла доказуем (`anastasia/verifier.py`)
   - [x] `match` (B27): выражение-match в `return`/`let`/assign/statement —
         путь на ветвь; тег варианта enum/Option/Result, литеральные
         шаблоны над `Int`, payload-атомы, отрицания предыдущих
         дискриминантов; неисчерпывающий match и вложенные шаблоны —
-        честный `unknown` (`axiomc/verifier.py`)
+        честный `unknown` (`anastasia/verifier.py`)
   - [x] Типизированный payload в `match` (B28): поле-запись связывается
         как `_Struct` с гипотезой инварианта типа; типы `Option`/`Result`
         берутся из типа субъекта; payload без инварианта — непрозрачный
-        атом (`axiomc/verifier.py`)
+        атом (`anastasia/verifier.py`)
   - [x] `match` в теле цикла (B29): ветви match разворачивают путь витка,
         оставшиеся statements идут на каждом пути, сохранность инварианта
         проверяется по путям; payload-имена локальны для ветви
-        (`axiomc/verifier.py`)
+        (`anastasia/verifier.py`)
   - [x] Конструкторы вариантов (B30): `Ok(k)`/`Some(x)`/`Good(v)` — чистые
         значения; арность и `requires` аргументов проверяются, результат
-        непрозрачен (`axiomc/verifier.py`)
+        непрозрачен (`anastasia/verifier.py`)
   - [x] `for` по диапазону (B31): необязательный `invariant`; десугаринг в
         `while` (счётчик, снимки границ, шаг), авто-инвариант `i >= a`,
-        пустой постоянный диапазон (`axiomc/verifier.py`)
+        пустой постоянный диапазон (`anastasia/verifier.py`)
   - [x] Теория вектора (B32): длина как линейная форма (`_Vec`), `len(xs)`,
         индексация с доказуемой корректностью `0 <= i < len`, `xs.push(v)`
         как новый вектор; атом-идентичность против мутации при алиасинге
-        (`axiomc/verifier.py`); `for` по Vec — честный `unknown`
+        (`anastasia/verifier.py`); `for` по Vec — честный `unknown`
 - [x] Фаза 3 — тулинг и examples
   - [x] Тесты: чекер, эффекты, VM-контракты, VM-vs-Rust (enum/Option/ranges/indexing/invariants)
   - [x] Golden-тесты кодогенерации (`tools/test_emit_snapshot.py`, снимки в `tools/golden/`)
   - [x] CI-прогон всех тестов (`.github/workflows/ci.yml`)
   - [x] Редакторская интеграция: `--json` у `check`/`verify` (единый формат
-        диагностик с позициями, `axiomc/diagnostics.py`) и LSP-сервер
-        `python -m axiomc.cli lsp` (`axiomc/lsp.py`, `publishDiagnostics`)
+        диагностик с позициями, `anastasia/diagnostics.py`) и LSP-сервер
+        `python -m anastasia.cli lsp` (`anastasia/lsp.py`, `publishDiagnostics`)
 - [x] Фаза 4 — Трейты, аннотации, асинхронность
   - [x] Парсинг трейтов и имплементаций
   - [x] Проверка соответствия `impl Trait for Type`
@@ -319,7 +319,7 @@ python -X utf8 tools/test_cli.py
 
 ```
 OP/
-├── axiomc/                 # Прототип компилятора (Python)
+├── anastasia/                 # Прототип компилятора (Python)
 │   ├── lexer.py           # Токены с позициями
 │   ├── parser.py          # AST-парсер
 │   ├── typer.py           # Тайпчекер + дженерики
@@ -333,10 +333,10 @@ OP/
 │   ├── run_tests.py       # Запуск всех тестов
 │   ├── test_*.py          # Модульные тесты
 │   └── golden/            # Снимки кодогенерации
-├── examples/              # Примеры кода на Axiom
-│   ├── demo.axiom
-│   ├── money.axiom
-│   └── lexer.axiom
+├── examples/              # Примеры кода на Anastasia
+│   ├── demo.anastasia
+│   ├── money.anastasia
+│   └── lexer.anastasia
 └── docs/                  # Документация
     ├── 00-vision.md
     ├── 01-principles.md

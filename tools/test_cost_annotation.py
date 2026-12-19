@@ -9,16 +9,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def compile_axiom(src: str) -> tuple[bool, str]:
-    """Компилирует Axiom-модуль и возвращает (успех, вывод)."""
+def compile_anastasia(src: str) -> tuple[bool, str]:
+    """Компилирует Anastasia-модуль и возвращает (успех, вывод)."""
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:
-        src_path = Path(tmp) / "test.axiom"
+        src_path = Path(tmp) / "test.anastasia"
         src_path.write_text(src, encoding="utf-8")
         env = os.environ.copy()
         env["PYTHONIOENCODING"] = "utf-8"
         proc = subprocess.run(
-            [sys.executable, "-m", "axiomc.cli", "check", str(src_path)],
+            [sys.executable, "-m", "anastasia.cli", "check", str(src_path)],
             capture_output=True, text=True, encoding="utf-8",
             cwd=str(ROOT), env=env,
         )
@@ -39,7 +39,7 @@ func sort(items: Vec<Int>) -> Vec<Int>
     return items
 }
 """
-    ok, output = compile_axiom(src)
+    ok, output = compile_anastasia(src)
     assert ok, f"Функция с cost должна компилироваться: {output}"
     print("✓ test_function_with_cost")
 
@@ -57,7 +57,7 @@ func add(a: Int, b: Int) -> Int
     return a + b
 }
 """
-    ok, output = compile_axiom(src)
+    ok, output = compile_anastasia(src)
     assert ok, f"Функция без cost должна компилироваться: {output}"
     print("✓ test_function_without_cost")
 
@@ -76,7 +76,7 @@ func sum(items: Vec<Int>) -> Int
     return 0
 }
 """
-    ok, output = compile_axiom(src)
+    ok, output = compile_anastasia(src)
     assert ok, f"Аннотация time-only должна компилироваться: {output}"
     print("✓ test_cost_time_only")
 
@@ -95,7 +95,7 @@ func create() -> Int
     return 42
 }
 """
-    ok, output = compile_axiom(src)
+    ok, output = compile_anastasia(src)
     assert ok, f"Аннотация space-only должна компилироваться: {output}"
     print("✓ test_cost_space_only")
 
@@ -116,11 +116,11 @@ func sort(items: Vec<Int>) -> Vec<Int>
 """
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:
-        src_path = Path(tmp) / "test.axiom"
+        src_path = Path(tmp) / "test.anastasia"
         src_path.write_text(src, encoding="utf-8")
         sys.path.insert(0, str(ROOT))
-        from axiomc.parser import parse
-        from axiomc.lexer import tokenize
+        from anastasia.parser import parse
+        from anastasia.lexer import tokenize
         lex = tokenize(src)
         tokens = lex.tokens
         mod = parse(tokens, src)

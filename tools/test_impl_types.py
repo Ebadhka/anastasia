@@ -9,15 +9,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def compile_axiom(src: str) -> tuple[bool, str]:
+def compile_anastasia(src: str) -> tuple[bool, str]:
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:
-        src_path = Path(tmp) / "test.axiom"
+        src_path = Path(tmp) / "test.anastasia"
         src_path.write_text(src, encoding="utf-8")
         env = os.environ.copy()
         env["PYTHONIOENCODING"] = "utf-8"
         proc = subprocess.run(
-            [sys.executable, "-m", "axiomc.cli", "check", str(src_path)],
+            [sys.executable, "-m", "anastasia.cli", "check", str(src_path)],
             capture_output=True, text=True, encoding="utf-8",
             cwd=str(ROOT), env=env,
         )
@@ -37,7 +37,7 @@ impl Eq for Int {
   predicate equals(self, other) { self == other }
 }
 """
-    ok, output = compile_axiom(src)
+    ok, output = compile_anastasia(src)
     assert ok, f"Базовый тип должен компилироваться: {output}"
     print("✓ test_impl_on_base_type")
 
@@ -55,7 +55,7 @@ impl Eq for UnknownType {
   predicate equals(self, other) { self == other }
 }
 """
-    ok, output = compile_axiom(src)
+    ok, output = compile_anastasia(src)
     assert not ok, f"Неизвестный тип должен давать ошибку: {output}"
     assert "UnknownType" in output, f"Ошибочное сообщение: {output}"
     print("✓ test_impl_on_unknown_type")
@@ -75,7 +75,7 @@ impl Eq for Int {
   predicate equals(self, other) { self == other }
 }
 """
-    ok, output = compile_axiom(src)
+    ok, output = compile_anastasia(src)
     assert not ok, f"Пропущенный предикат должен давать ошибку: {output}"
     assert "less" in output, f"Ожидалось упоминание предиката: {output}"
     print("✓ test_impl_missing_predicate")
@@ -95,7 +95,7 @@ impl Eq for Int {
   predicate extra(self) { self < 5 }
 }
 """
-    ok, output = compile_axiom(src)
+    ok, output = compile_anastasia(src)
     assert not ok, f"Лишний предикат должен давать ошибку: {output}"
     assert "extra" in output, f"Ожидалось упоминание предиката: {output}"
     print("✓ test_impl_extra_predicate")
@@ -114,7 +114,7 @@ impl Eq for Int {
   predicate equals(self) { self == self }
 }
 """
-    ok, output = compile_axiom(src)
+    ok, output = compile_anastasia(src)
     assert not ok, f"Неверная арность должна давать ошибку: {output}"
     assert "арность" in output, f"Ожидалось сообщение об арности: {output}"
     print("✓ test_impl_arity_mismatch")
@@ -137,7 +137,7 @@ impl Eq for Money {
   predicate equals(self, other) { self.bogus == other.bogus }
 }
 """
-    ok, output = compile_axiom(src)
+    ok, output = compile_anastasia(src)
     assert not ok, f"Неизвестное поле должно давать ошибку: {output}"
     assert "bogus" in output, f"Ожидалось упоминание поля: {output}"
     print("✓ test_impl_unknown_field")

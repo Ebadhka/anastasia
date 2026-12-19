@@ -1,7 +1,7 @@
-"""Тесты LSP-сервера (axiomc/lsp.py, B14.2).
+"""Тесты LSP-сервера (anastasia/lsp.py, B14.2).
 
 Юнит: анализ текста, преобразование диагностик, обработчики сообщений.
-Интеграция: реальный процесс `python -m axiomc.cli lsp` — initialize,
+Интеграция: реальный процесс `python -m anastasia.cli lsp` — initialize,
 didOpen (ошибка типа) -> publishDiagnostics, shutdown/exit.
 """
 import json
@@ -11,10 +11,10 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from axiomc.lsp import (
+from anastasia.lsp import (
     analyze_text, handle, to_lsp_diagnostics, read_message, write_message,
 )
-from axiomc.diagnostics import Diag
+from anastasia.diagnostics import Diag
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -43,19 +43,19 @@ func f(n: Int) -> Int
 
 
 def test_analyze_text():
-    broken = analyze_text(BROKEN_SRC, "f.axiom")
+    broken = analyze_text(BROKEN_SRC, "f.anastasia")
     assert broken and all(d.source == "type" for d in broken), broken
     assert any(d.line > 0 and d.col > 0 for d in broken), broken
-    clean = analyze_text(CLEAN_SRC, "f.axiom")
+    clean = analyze_text(CLEAN_SRC, "f.anastasia")
     assert clean == [], clean
-    parse_err = analyze_text("module t\nfunc f( ->\n{\n", "f.axiom")
+    parse_err = analyze_text("module t\nfunc f( ->\n{\n", "f.anastasia")
     assert parse_err and parse_err[0].source == "parse", parse_err
     print("lsp: analyze_text ok")
 
 
 def test_to_lsp_diagnostics():
-    out = to_lsp_diagnostics([Diag("f.axiom", 3, 5, "error", "type", "msg"),
-                              Diag("f.axiom", 1, 1, "warning", "verify", "w")])
+    out = to_lsp_diagnostics([Diag("f.anastasia", 3, 5, "error", "type", "msg"),
+                              Diag("f.anastasia", 1, 1, "warning", "verify", "w")])
     assert out[0]["range"]["start"] == {"line": 2, "character": 4}, out[0]
     assert out[0]["range"]["end"] == {"line": 2, "character": 5}, out[0]
     assert out[0]["severity"] == 1 and out[0]["source"] == "type", out[0]
@@ -73,15 +73,15 @@ def test_handle():
                    "params": {}}, sent.append) is True
     sent.clear()
     handle({"jsonrpc": "2.0", "method": "textDocument/didOpen",
-            "params": {"textDocument": {"uri": "file:///t.axiom",
+            "params": {"textDocument": {"uri": "file:///t.anastasia",
                                         "text": BROKEN_SRC}}}, sent.append)
     assert len(sent) == 1 and sent[0]["method"] == \
         "textDocument/publishDiagnostics", sent
-    assert sent[0]["params"]["uri"] == "file:///t.axiom"
+    assert sent[0]["params"]["uri"] == "file:///t.anastasia"
     assert sent[0]["params"]["diagnostics"], sent
     sent.clear()
     handle({"jsonrpc": "2.0", "method": "textDocument/didChange",
-            "params": {"textDocument": {"uri": "file:///t.axiom"},
+            "params": {"textDocument": {"uri": "file:///t.anastasia"},
                        "contentChanges": [{"text": CLEAN_SRC}]}}, sent.append)
     assert sent[0]["params"]["diagnostics"] == [], sent
     sent.clear()
@@ -125,7 +125,7 @@ def test_stdio_server():
                 "params": {"capabilities": {}}}),
         _frame({"jsonrpc": "2.0", "method": "initialized", "params": {}}),
         _frame({"jsonrpc": "2.0", "method": "textDocument/didOpen",
-                "params": {"textDocument": {"uri": "file:///t.axiom",
+                "params": {"textDocument": {"uri": "file:///t.anastasia",
                                             "text": BROKEN_SRC}}}),
         _frame({"jsonrpc": "2.0", "id": 2, "method": "shutdown",
                 "params": None}),
@@ -133,7 +133,7 @@ def test_stdio_server():
     ])
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
     proc = subprocess.Popen(
-        [sys.executable, "-m", "axiomc.cli", "lsp"],
+        [sys.executable, "-m", "anastasia.cli", "lsp"],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE,
         stderr=subprocess.PIPE, cwd=ROOT, env=env,
     )
@@ -166,7 +166,7 @@ def test_read_write_message():
 
 def test_completions():
     """Тест автодополнения: ключевые слова + идентификаторы документа."""
-    from axiomc.lsp import _collect_symbols, _make_completion_item, _KEYWORDS
+    from anastasia.lsp import _collect_symbols, _make_completion_item, _KEYWORDS
 
     test_text = """module t
 

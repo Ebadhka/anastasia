@@ -6,7 +6,7 @@
 ## Проблема
 Сейчас лямбды имеют тип `Any`, что делает их бесполезными для статической типизации:
 
-```axiom
+```anastasia
 let double = fn(x) -> Int { x * 2 };  // x: Any — ошибка!
 ```
 
@@ -34,7 +34,7 @@ class TypeChecker:
 ```
 
 ### 3. Вывод типов при передаче
-```axiom
+```anastasia
 let apply = fn(f: fn(Int) -> Int, x: Int) -> Int { f(x) };
 let result = apply(fn(y) -> Int { y + 1 }, 5);
 // y должен быть Int — выводим из контекста
@@ -55,18 +55,18 @@ let result = apply(fn(y) -> Int { y + 1 }, 5);
 ## Примеры использования
 
 ### Простая аннотация
-```axiom
+```anastasia
 let double = fn(x: Int) -> Int { x * 2 };
 ```
 
 ### Вывод из использования
-```axiom
+```anastasia
 let nums: Vec<Int> = [1, 2, 3];
 let doubled = map(nums, fn(x) -> Int { x * 2 });  // x: Int из Vec<Int>
 ```
 
 ### Функция высшего порядка
-```axiom
+```anastasia
 let apply_twice = fn(f: fn(Int) -> Int, x: Int) -> Int {
     return f(f(x));
 };

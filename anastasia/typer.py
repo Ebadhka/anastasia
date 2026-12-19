@@ -1,4 +1,4 @@
-"""Статический тайп-чекер ядра языка Axiom.
+"""Статический тайп-чекер ядра языка Anastasia.
 
 Однопроходная проверка AST, построенной парсером:
   • типы выражений;
@@ -113,7 +113,7 @@ def type_eq(a, b) -> bool:
 
 
 def literal_type(value) -> TypeRef:
-    """Тип Python-значения → тип Axiom."""
+    """Тип Python-значения → тип Anastasia."""
     if isinstance(value, bool):
         return TypeRef("Bool")
     if isinstance(value, int):
@@ -573,7 +573,7 @@ class Typer:
         old_async = getattr(self, '_in_async', False)
         self._in_async = fn.is_async
         # Параметры мутабельны: на этом держатся канонические циклы
-        # (examples/lexer.axiom), docs этого не запрещают.
+        # (examples/lexer.anastasia), docs этого не запрещают.
         self._mut = {p.name: True for p in fn.params}
         self._in_ensures = False
         self._in_old = False
@@ -908,7 +908,7 @@ class Typer:
 
     def _check_lambda(self, expr, env: Dict[str, TypeRef]) -> Optional[TypeRef]:
         """Проверить лямбду: fn(params) -> RetTy { body }."""
-        from axiomc.ast import Lambda, TypeRef, FnType
+        from anastasia.ast import Lambda, TypeRef, FnType
         # Создание окружения для параметров
         lambda_env = dict(env)
         param_tys = []

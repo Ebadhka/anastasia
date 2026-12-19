@@ -1,6 +1,6 @@
 """Тест индексации: Vec и String, позитив + выход за границы.
 
-Прогоняет examples/indexing.axiom (Vec) и examples/indexing_str.axiom
+Прогоняет examples/indexing.anastasia (Vec) и examples/indexing_str.anastasia
 (String) через VM; Vec дополнительно сверяется с Rust-бэкендом.
 Отдельно проверяет, что выход за границы даёт ошибку времени выполнения.
 """
@@ -11,16 +11,16 @@ from pathlib import Path
 
 sys.path.insert(0, r"C:\Users\user\Desktop\OP")
 
-from axiomc.lexer import tokenize
-from axiomc.parser import parse, ParseError
-from axiomc.typer import check_module
-from axiomc.vm import AxiomError, interpret
-from axiomc.rust import transpile
+from anastasia.lexer import tokenize
+from anastasia.parser import parse, ParseError
+from anastasia.typer import check_module
+from anastasia.vm import AnastasiaError, interpret
+from anastasia.rust import transpile
 
 ROOT = Path(r"C:\Users\user\Desktop\OP")
 
 
-def load_axiom(path: Path):
+def load_anastasia(path: Path):
     src = path.read_text(encoding="utf-8")
     res = tokenize(src)
     if res.errors:
@@ -38,7 +38,7 @@ def load_source(src: str):
 def vm_output(module) -> str:
     try:
         return str(interpret(module))
-    except AxiomError as e:
+    except AnastasiaError as e:
         raise SystemExit(f"VM error: {e}")
 
 
@@ -62,7 +62,7 @@ def rust_output(rust_src: str) -> str:
 
 
 def test_vec() -> bool:
-    module = load_axiom(ROOT / "examples" / "indexing.axiom")
+    module = load_anastasia(ROOT / "examples" / "indexing.anastasia")
     rust_src = transpile(module)
     print("=== сгенерированный Rust (фрагменты с vec![...]) ===")
     for line in rust_src.splitlines():
@@ -81,7 +81,7 @@ def test_vec() -> bool:
 
 
 def test_string() -> bool:
-    module = load_axiom(ROOT / "examples" / "indexing_str.axiom")
+    module = load_anastasia(ROOT / "examples" / "indexing_str.anastasia")
     expected = vm_output(module)
     print(f"VM (String index): {expected!r}")
     if expected != "a":
@@ -103,7 +103,7 @@ def test_out_of_bounds() -> bool:
     module = load_source(src)
     try:
         interpret(module)
-    except AxiomError as e:
+    except AnastasiaError as e:
         print(f"PASS: выход за границы отклонён: {e}")
         return True
     raise SystemExit("FAIL: выход за границы не привёл к ошибке")

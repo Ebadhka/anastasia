@@ -9,16 +9,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def parse_axiom(src: str) -> bool:
-    """Проверить, что Axiom-код парсится без ошибок."""
+def parse_anastasia(src: str) -> bool:
+    """Проверить, что Anastasia-код парсится без ошибок."""
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:
-        src_path = Path(tmp) / "test.axiom"
+        src_path = Path(tmp) / "test.anastasia"
         src_path.write_text(src, encoding="utf-8")
         env = os.environ.copy()
         env["PYTHONIOENCODING"] = "utf-8"
         proc = subprocess.run(
-            [sys.executable, "-m", "axiomc.cli", "check", str(src_path)],
+            [sys.executable, "-m", "anastasia.cli", "check", str(src_path)],
             capture_output=True, text=True, encoding="utf-8",
             cwd=str(ROOT), env=env,
         )
@@ -34,7 +34,7 @@ trait Eq {
   predicate equals(self, other) { true }
 }
 """
-    assert parse_axiom(src), "Не удалось распарсить трейт"
+    assert parse_anastasia(src), "Не удалось распарсить трейт"
     print("✓ test_trait_declaration")
 
 
@@ -47,7 +47,7 @@ trait Eq invariant self == self {
   predicate equals(self, other) { true }
 }
 """
-    assert parse_axiom(src), "Не удалось распарсить трейт с инвариантом"
+    assert parse_anastasia(src), "Не удалось распарсить трейт с инвариантом"
     print("✓ test_trait_with_invariant")
 
 
@@ -61,7 +61,7 @@ trait Ord {
   predicate greater(self, other) { self > other }
 }
 """
-    assert parse_axiom(src), "Не удалось распарсить трейт с несколькими предикатами"
+    assert parse_anastasia(src), "Не удалось распарсить трейт с несколькими предикатами"
     print("✓ test_multiple_predicates")
 
 

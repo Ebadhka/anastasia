@@ -46,4 +46,4 @@ B21 ввёл индукционную рамку для само-рекурси�
 ## Критерии
 
 - `python -X utf8 tools/run_tests.py` зелёный.
-- Коммит `B22.x: ...`, автор `Axiom Dev <dev@axiom.local>`.
+- Коммит `B22.x: ...`, автор `Anastasia Dev <dev@anastasia.local>`.

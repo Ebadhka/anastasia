@@ -1,4 +1,4 @@
-# Axiom — Типы и эффекты
+# Anastasia — Типы и эффекты
 
 > Документ 03 из серии `docs/`. Система типов и система эффектов.
 > Это ядро «машиночитаемости»: эффекты — это типы, которые компилятор проверяет.
@@ -22,7 +22,7 @@
 
 ## 2. Базовые типы
 
-```axiom
+```anastasia
 Int            // 64-битный целый, знаковый
 Bool           // true / false
 Char           // символ
@@ -40,7 +40,7 @@ Decimal        // точная десятичная дробь (для Money/Rat
 
 Доменный тип — собственный тип с инвариантами и операциями.
 
-```axiom
+```anastasia
 type Money invariant amount >= 0 {
     amount:   Decimal
     currency: Currency
@@ -68,7 +68,7 @@ operator Money + (Money) -> Money     // сложение одинаковых �
 
 ### 4.1. `Option<T>` и `Result<T, E>`
 
-```axiom
+```anastasia
 enum Option<T> {
     Some(T)
     None
@@ -82,7 +82,7 @@ enum Result<T, E> {
 
 Функции, которые могут «не удаться», возвращают `Result`, а не бросают:
 
-```axiom
+```anastasia
 func parse_money(text: Str) -> Result<Money, ParseError>
   effects:  Pure
   requires: true
@@ -94,7 +94,7 @@ func parse_money(text: Str) -> Result<Money, ParseError>
 
 ### 4.2. Сопоставление (`match`)
 
-```axiom
+```anastasia
 match value {
     Some(x)   -> handle(x)
     None      -> fallback
@@ -113,7 +113,7 @@ match value {
 Эффект — это тип. Функция объявляет его в сигнатуре (`effects:` — см.
 [`02-syntax.md`](02-syntax.md) §6).
 
-```axiom
+```anastasia
 enum Effect {
     Pure        // без побочных эффектов
     IO          // ввод-вывод
@@ -124,7 +124,7 @@ enum Effect {
 ```
 
 Имена эффектов проверяются компилятором: эффект вне этого списка — ошибка
-компиляции (см. `axiomc/typer.py`).
+компиляции (см. `anastasia/typer.py`).
 
 ### 5.2. Композиция
 
@@ -142,7 +142,7 @@ Concurrent          = Concurrent
 
 Пример:
 
-```axiom
+```anastasia
 func read_input() -> Str
   effects: IO
 
@@ -173,7 +173,7 @@ func main() -> Unit
 
 Вывод типов существует, но **только как явно объявленный** и локальный механизм:
 
-```axiom
+```anastasia
 let x: Int = 5              // тип явен — канон
 let y = infer Int 5         // явный вывод: программист объявил «выводи как Int»
 ```

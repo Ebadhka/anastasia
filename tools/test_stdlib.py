@@ -8,14 +8,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def run_axiom(src: str) -> str:
-    """Запустить Axiom-код и вернуть результат."""
+def run_anastasia(src: str) -> str:
+    """Запустить Anastasia-код и вернуть результат."""
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:
-        src_path = Path(tmp) / "test.axiom"
+        src_path = Path(tmp) / "test.anastasia"
         src_path.write_text(src, encoding="utf-8")
         proc = subprocess.run(
-            [sys.executable, "-m", "axiomc.cli", "run", str(src_path)],
+            [sys.executable, "-m", "anastasia.cli", "run", str(src_path)],
             capture_output=True, text=True, encoding="utf-8",
             cwd=str(ROOT),
         )
@@ -39,7 +39,7 @@ func main() -> Int
     return len
 }
 """
-    result = run_axiom(src)
+    result = run_anastasia(src)
     assert result == "3", f"Ожидалось 3, получено {result}"
     print("✓ test_vec_methods")
 
@@ -59,7 +59,7 @@ func main() -> Int
     return value
 }
 """
-    result = run_axiom(src)
+    result = run_anastasia(src)
     assert result == "42", f"Ожидалось 42, получено {result}"
     print("✓ test_option_some")
 
@@ -79,7 +79,7 @@ func main() -> Int
     return value
 }
 """
-    result = run_axiom(src)
+    result = run_anastasia(src)
     assert result == "99", f"Ожидалось 99, получено {result}"
     print("✓ test_option_none")
 
@@ -99,7 +99,7 @@ func main() -> Int
     return value
 }
 """
-    result = run_axiom(src)
+    result = run_anastasia(src)
     assert result == "42", f"Ожидалось 42, получено {result}"
     print("✓ test_result_ok")
 
@@ -119,7 +119,7 @@ func main() -> Int
     return value
 }
 """
-    result = run_axiom(src)
+    result = run_anastasia(src)
     assert result == "-1", f"Ожидалось -1, получено {result}"
     print("✓ test_result_err")
 

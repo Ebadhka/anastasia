@@ -31,11 +31,11 @@ docs/05 §3: `requires` проверяются «статически/вызов
 
 ## Подэтап
 
-- [x] B15.1: контракты модуля в `axiomc/verifier.py`: обязательства
+- [x] B15.1: контракты модуля в `anastasia/verifier.py`: обязательства
       вызова, факты `ensures`, подстановка параметров/`old`; тесты
       (`tools/test_verifier.py`), обновление demo-ожиданий и docs/05.
 
 ## Критерии
 
 - `python -X utf8 tools/run_tests.py` зелёный.
-- Коммит `B15.1: ...`, автор `Axiom Dev <dev@axiom.local>`.
+- Коммит `B15.1: ...`, автор `Anastasia Dev <dev@anastasia.local>`.

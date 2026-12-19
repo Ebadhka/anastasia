@@ -2,9 +2,9 @@
 import sys
 sys.path.insert(0, '.')
 
-from axiomc.vm import interpret
-from axiomc.parser import parse
-from axiomc.lexer import tokenize
+from anastasia.vm import interpret
+from anastasia.parser import parse
+from anastasia.lexer import tokenize
 
 
 def parse_source(source: str):

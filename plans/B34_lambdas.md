@@ -6,18 +6,18 @@
 ## Синтаксис
 
 ### Вариант 1: pipe-синтаксис (как в Rust)
-```axiom
+```anastasia
 let double = |x: Int| x * 2;
 let result = double(5);  // 10
 ```
 
 ### Вариант 2: явный синтаксис fn
-```axiom
+```anastasia
 let double = fn(x: Int) -> Int { x * 2 };
 ```
 
 ### Вариант 3: блок с return
-```axiom
+```anastasia
 let double = fn(x: Int) -> Int {
     return x * 2;
 };
@@ -73,7 +73,7 @@ class Lambda(Expr):
 ## Примеры использования
 
 ### map для Vec
-```axiom
+```anastasia
 func main() -> Vec<Int>
   effects: Pure
   requires: true
@@ -86,7 +86,7 @@ func main() -> Vec<Int>
 ```
 
 ### filter для Vec
-```axiom
+```anastasia
 func main() -> Vec<Int>
   effects: Pure
   requires: true
@@ -99,7 +99,7 @@ func main() -> Vec<Int>
 ```
 
 ### fold для Vec
-```axiom
+```anastasia
 func main() -> Int
   effects: Pure
   requires: true

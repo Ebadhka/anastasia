@@ -6,9 +6,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from axiomc.lexer import tokenize
-from axiomc.parser import parse
-from axiomc.rust import transpile
+from anastasia.lexer import tokenize
+from anastasia.parser import parse
+from anastasia.rust import transpile
 
 
 def test_dce_removes_unused():

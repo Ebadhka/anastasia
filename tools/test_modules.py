@@ -11,15 +11,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from axiomc.loader import ModuleError, load
-from axiomc.vm import AxiomError, interpret
-from axiomc.rust import transpile
+from anastasia.loader import ModuleError, load
+from anastasia.vm import AnastasiaError, interpret
+from anastasia.rust import transpile
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
 def write_module(tmp: Path, name: str, src: str) -> Path:
-    p = tmp / f"{name}.axiom"
+    p = tmp / f"{name}.anastasia"
     p.write_text(src, encoding="utf-8")
     return p
 
@@ -27,7 +27,7 @@ def write_module(tmp: Path, name: str, src: str) -> Path:
 def vm_output(module) -> str:
     try:
         return str(interpret(module))
-    except AxiomError as e:
+    except AnastasiaError as e:
         raise SystemExit(f"VM error: {e}")
 
 
@@ -151,7 +151,7 @@ def test_cycle_error() -> bool:
         write_module(Path(tmp), "a", "module a\n\nimport b\n")
         write_module(Path(tmp), "b", "module b\n\nimport a\n")
         try:
-            load(Path(tmp) / "a.axiom")
+            load(Path(tmp) / "a.anastasia")
         except ModuleError as e:
             assert "cycle" in str(e), str(e)
             print("PASS: цикл импортов отклонён")
@@ -196,8 +196,8 @@ func main() -> Int
 
 
 def test_end_to_end_vm_rust() -> bool:
-    """Склейка examples/main.axiom -> VM (эталон) vs Rust (бэкенд)."""
-    module = load(ROOT / "examples" / "main.axiom")
+    """Склейка examples/main.anastasia -> VM (эталон) vs Rust (бэкенд)."""
+    module = load(ROOT / "examples" / "main.anastasia")
     rust_src = transpile(module)
     expected = vm_output(module)
     actual = rust_output(rust_src)

@@ -1,4 +1,4 @@
-"""Axiom Compiler — прототип компилятора языка Axiom.
+"""Anastasia Compiler — прототип компилятора языка Anastasia.
 
 Модули:
     ast     — дерево узлов языка

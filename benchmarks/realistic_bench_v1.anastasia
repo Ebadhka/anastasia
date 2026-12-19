@@ -1,5 +1,5 @@
 // bench: realistic program — 300+ строк, контракты, generics, async
-// Axiom -> Rust -> нативный бинарник
+// Anastasia -> Rust -> нативный бинарник
 
 module bench
 

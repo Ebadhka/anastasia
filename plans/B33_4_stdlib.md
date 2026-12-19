@@ -11,7 +11,7 @@
 Добавить стандартную библиотеку на уровне языка (не Rust backend).
 
 ### 1. Методы Vec<T>
-```axiom
+```anastasia
 // Добавление элемента
 func push(self: Vec<T>, item: T) -> Vec<T>
 
@@ -30,7 +30,7 @@ func fold<T, U>(self: Vec<T>, init: U, f: fn(U, T) -> U) -> U
 ```
 
 ### 2. Методы Option<T>
-```axiom
+```anastasia
 // Извлечение значения
 func unwrap<T>(self: Option<T>) -> T  // panic при None
 func unwrap_or<T>(self: Option<T>, default: T) -> T
@@ -45,7 +45,7 @@ func filter<T>(self: Option<T>, pred: fn(T) -> Bool) -> Option<T>
 ```
 
 ### 3. Методы Result<T, E>
-```axiom
+```anastasia
 // Извлечение значения
 func unwrap<T, E>(self: Result<T, E>) -> T  // panic при Err
 func unwrap_or<T, E>(self: Result<T, E>, default: T) -> T
@@ -61,7 +61,7 @@ func zip<T, U, E>(self: Result<T, E>, other: Result<U, E>) -> Result<(T, U), E>
 ```
 
 ### 4. Базовые математические функции
-```axiom
+```anastasia
 // abs, min, max
 func abs(x: Int) -> Int
 func min(a: Int, b: Int) -> Int

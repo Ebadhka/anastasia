@@ -44,4 +44,4 @@
 ## Критерии
 
 - `python -X utf8 tools/run_tests.py` зелёный.
-- Коммит `B30.x: ...`, автор `Axiom Dev <dev@axiom.local>`.
+- Коммит `B30.x: ...`, автор `Anastasia Dev <dev@anastasia.local>`.

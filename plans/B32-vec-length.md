@@ -46,7 +46,7 @@
 
 ## Реализация (B32.1)
 
-- `_Vec(length: Lin, ref: int)` — класс-значение в `axiomc/verifier.py`.
+- `_Vec(length: Lin, ref: int)` — класс-значение в `anastasia/verifier.py`.
 - `_CallContext.fresh_vector(length)` — свежий вектор.
 - `_Lin.value()` / `_Bool.boolean()`:
   - `VecLit` → `fresh_vector(Lin.const(len(items)))`, элементы
@@ -73,7 +73,7 @@
 ## Критерии
 
 - `python -X utf8 tools/run_tests.py` зелёный.
-- `python -X utf8 -m axiomc.cli verify examples/indexing.axiom`
+- `python -X utf8 -m anastasia.cli verify examples/indexing.anastasia`
   (или новый пример с vec) — без «вне разрешимого фрагмента» для
   индексации/`len`/`push`.
-- Коммит `B32.x: ...`, автор `Axiom Dev <dev@axiom.local>`.
+- Коммит `B32.x: ...`, автор `Anastasia Dev <dev@anastasia.local>`.

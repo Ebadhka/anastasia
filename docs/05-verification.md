@@ -1,4 +1,4 @@
-# Axiom — Модель верификации
+# Anastasia — Модель верификации
 
 > Документ 05 из серии `docs/`. Как проверяются обязательства и как это
 > встроено в цикл работы ИИ-генератора. замыкает спецификацию фазы 1.
@@ -117,8 +117,8 @@
 
 Модель верификации описана выше; в прототипе работают все три слоя:
 
-**Слой 1 — статическая проверка** (`axiomc/typer.py`), запускается командой
-`python -m axiomc.cli check <file.axiom>`:
+**Слой 1 — статическая проверка** (`anastasia/typer.py`), запускается командой
+`python -m anastasia.cli check <file.anastasia>`:
 
 - вывод типов выражений и совместимость `let`/`var`/присваиваний;
 - арность и типы аргументов вызовов функций;
@@ -128,7 +128,7 @@
 - диагностики accumulating (строка, столбец, сообщение), чекер не
   прерывается на первой ошибке.
 
-**Слой 2 — рантайм-проверка контрактов** (`axiomc/vm.py`):
+**Слой 2 — рантайм-проверка контрактов** (`anastasia/vm.py`):
 
 - `requires` проверяются при входе в функцию, `ensures` — при выходе
   (связано с `result`); нарушение бросает ошибку VM;
@@ -139,11 +139,11 @@
 Оба слоя закреплены автоматическими тестами: `python tools/run_tests.py`
 прогоняет все гейты из `tools/test_*.py` — сверку VM и Rust-бэкенда с
 эталонной семантикой, диагностику чекера, контракты и инварианты циклов,
-а также сверку лексера, написанного на Axiom (`examples/lexer.axiom`),
-с эталонным `axiomc/lexer.py` (`tools/test_selfhost_lexer.py`).
+а также сверку лексера, написанного на Anastasia (`examples/lexer.anastasia`),
+с эталонным `anastasia/lexer.py` (`tools/test_selfhost_lexer.py`).
 
-**Слой 3 — доказательственный верификатор** (`axiomc/verifier.py`,
-команда `python -m axiomc.cli verify <file.axiom>`):
+**Слой 3 — доказательственный верификатор** (`anastasia/verifier.py`,
+команда `python -m anastasia.cli verify <file.anastasia>`):
 
 - `requires` функции — гипотезы Γ, `ensures` — цели G; подстановка
   `result` (единственное return-выражение тела) и `old(...)` (значение
@@ -166,8 +166,8 @@
 Инварианты доменных типов доказываются статически (B16): литерал
 `T { f: e }` при `invariant I` у `T` даёт обязательство `Γ ⊨ I[f := e]`,
 а параметр-запись `m: T` — гипотезу `I` и доступ к `Int`-полям
-(`m.amount` — линейная форма). Пример `examples/money.axiom` (инвариант
-`amount >= 0`, конструктор `zero`, чтение `cents`) и `examples/main.axiom`
+(`m.amount` — линейная форма). Пример `examples/money.anastasia` (инвариант
+`amount >= 0`, конструктор `zero`, чтение `cents`) и `examples/main.anastasia`
 (через `import money`) доказываются целиком.
 
 Мутация полей (B17): `m.f = e` обновляет пост-состояние и даёт
@@ -333,8 +333,8 @@ CLI (`tools/test_cli.py`).
 
 **Интеграция с редакторами** (B14): диагностики всех слоёв выдаются в
 едином машиночитаемом формате `{file, line, col, severity, source,
-message}` — флаги `--json` у `check` и `verify` (`axiomc/diagnostics.py`),
-а также LSP-сервер `python -m axiomc.cli lsp` (`axiomc/lsp.py`, stdio
+message}` — флаги `--json` у `check` и `verify` (`anastasia/diagnostics.py`),
+а также LSP-сервер `python -m anastasia.cli lsp` (`anastasia/lsp.py`, stdio
 JSON-RPC: `initialize`, `didOpen`/`didChange` → `publishDiagnostics`).
 
 ---

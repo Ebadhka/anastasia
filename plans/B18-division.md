@@ -31,7 +31,7 @@
 
 ## Подэтап
 
-- [x] B18.1: `_div`/`_mod` в `axiomc/verifier.py`, уникальные атомы
+- [x] B18.1: `_div`/`_mod` в `anastasia/verifier.py`, уникальные атомы
       частного, слияние аксиом requires в гипотезы, запрет деления в
       циклах; фикс «вызов в цикле видит step_env»; тесты
       (деление/остаток/знак/requires/unknown/цикл), docs/README.
@@ -39,4 +39,4 @@
 ## Критерии
 
 - `python -X utf8 tools/run_tests.py` зелёный.
-- Коммит `B18.1: ...`, автор `Axiom Dev <dev@axiom.local>`.
+- Коммит `B18.1: ...`, автор `Anastasia Dev <dev@anastasia.local>`.

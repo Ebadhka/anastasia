@@ -10,20 +10,20 @@ def run_check(code):
     ROOT = Path(__file__).resolve().parent.parent
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
     
-    with open(Path(ROOT) / "temp_test_axiom.axiom", "w", encoding="utf-8") as f:
+    with open(Path(ROOT) / "temp_test_anastasia.anastasia", "w", encoding="utf-8") as f:
         f.write(code)
     
     try:
         result = subprocess.run(
-            [sys.executable, "-X", "utf8", "-m", "axiomc.cli", "check", 
-             str(Path(ROOT) / "temp_test_axiom.axiom")],
+            [sys.executable, "-X", "utf8", "-m", "anastasia.cli", "check", 
+             str(Path(ROOT) / "temp_test_anastasia.anastasia")],
             capture_output=True, text=True, encoding="utf-8",
             cwd=str(ROOT), env=env,
         )
         return result
     finally:
-        if (Path(ROOT) / "temp_test_axiom.axiom").exists():
-            (Path(ROOT) / "temp_test_axiom.axiom").unlink()
+        if (Path(ROOT) / "temp_test_anastasia.anastasia").exists():
+            (Path(ROOT) / "temp_test_anastasia.anastasia").unlink()
 
 
 def test_async_with_contracts():

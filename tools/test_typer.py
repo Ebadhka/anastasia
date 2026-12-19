@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Тест-набор статического чекера (axiomc.typer).
+"""Тест-набор статического чекера (anastasia.typer).
 
 Каждый кейс — исходник + ожидаемый список подстрок сообщений об ошибках
 (пустой список = ошибок быть не должно). Сравнение строгое: число
@@ -20,9 +20,9 @@
 import sys
 sys.path.insert(0, r"C:\Users\user\Desktop\OP")
 
-from axiomc.lexer import tokenize
-from axiomc.parser import parse, ParseError
-from axiomc.typer import check_module
+from anastasia.lexer import tokenize
+from anastasia.parser import parse, ParseError
+from anastasia.typer import check_module
 
 
 CASES = [

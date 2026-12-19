@@ -1,4 +1,4 @@
-"""Тесты верификатора обязательств (axiomc/verifier.py, B13.2).
+"""Тесты верификатора обязательств (anastasia/verifier.py, B13.2).
 
 Проверяем связку: requires — гипотезы, ensures — цели, подстановка
 result/old(), инварианты циклов (инициализация + сохранность) и
@@ -10,11 +10,11 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from axiomc.lexer import tokenize
-from axiomc.parser import parse
-from axiomc.loader import load
-from axiomc.verifier import verify_function, verify_module
-from axiomc.ast import Function
+from anastasia.lexer import tokenize
+from anastasia.parser import parse
+from anastasia.loader import load
+from anastasia.verifier import verify_function, verify_module
+from anastasia.ast import Function
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -1608,13 +1608,13 @@ def test_field_assign_call_mutation():
 
 
 def test_struct_modules():
-    # money.axiom: инвариант Money, конструктор zero и чтение поля cents.
-    money = load(ROOT / "examples" / "money.axiom")
+    # money.anastasia: инвариант Money, конструктор zero и чтение поля cents.
+    money = load(ROOT / "examples" / "money.anastasia")
     results = {r.fn_name: r for r in verify_module(money)}
     assert results["zero"].proven, results["zero"]
     assert results["cents"].proven, results["cents"]
-    # main.axiom: через импорт money — все обязательства доказаны.
-    main_mod = load(ROOT / "examples" / "main.axiom")
+    # main.anastasia: через импорт money — все обязательства доказаны.
+    main_mod = load(ROOT / "examples" / "main.anastasia")
     for r in verify_module(main_mod):
         assert r.proven, r
     print("verifier: struct modules (money/main) ok")
@@ -1914,9 +1914,9 @@ def test_call_in_ensures_checked():
 
 
 def test_demo_module():
-    # demo.axiom: add и main доказуемы (main — через контракты add/fact),
+    # demo.anastasia: add и main доказуемы (main — через контракты add/fact),
     # fact — нелинейное умножение в теле (unknown).
-    mod = load(ROOT / "examples" / "demo.axiom")
+    mod = load(ROOT / "examples" / "demo.anastasia")
     results = {r.fn_name: r for r in verify_module(mod)}
     assert results["add"].proven, results["add"]
     assert results["main"].proven, results["main"]
